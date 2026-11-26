@@ -89,6 +89,7 @@ def _human_tool_summary(name: str, args: dict | None, message: str) -> str:
     return _TOOL_VERBS_RICH.get(name, "Did a task")
 
 STATIC_DIR = Path(__file__).parent / "static"
+WEB_DIR = Path(__file__).parent / "web"
 
 
 class ChatRequest(BaseModel):
@@ -338,10 +339,28 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
 
     @app.get("/", response_class=HTMLResponse)
     def root():
+        web_index = WEB_DIR / "index.html"
+        if web_index.is_file():
+            return FileResponse(str(web_index), media_type="text/html")
         index = STATIC_DIR / "index.html"
         if index.is_file():
             return FileResponse(str(index), media_type="text/html")
         return HTMLResponse("<html><body><h1>Little Muse</h1></body></html>")
+
+    @app.get("/assets/{path:path}")
+    def web_asset(path: str):
+        assets_dir = (WEB_DIR / "assets").resolve()
+        candidate = (assets_dir / path).resolve()
+        if assets_dir not in candidate.parents and candidate != assets_dir:
+            raise HTTPException(status_code=404, detail="not found")
+        if not candidate.is_file():
+            raise HTTPException(status_code=404, detail="not found")
+        media = {
+            ".js": "text/javascript", ".css": "text/css", ".html": "text/html",
+            ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg",
+            ".svg": "image/svg+xml", ".woff2": "font/woff2", ".map": "application/json",
+        }.get(candidate.suffix, "application/octet-stream")
+        return FileResponse(str(candidate), media_type=media)
 
     @app.get("/static/app.css")
     def app_css():
