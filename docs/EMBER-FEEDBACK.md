@@ -1,0 +1,55 @@
+# Muse Ember and Muse Code: build log and feedback
+
+Little Muse was built in one afternoon (Nov 26, 2026) by the Muse Code CLI running on `muse-ember-1.0`. The product makes every model call on Muse Ember. This file records what we saw and what we would tell the Meta team. Numbers are taken from the CLI's own `run.usage` events and the app's ledger.
+
+## Setup
+
+- Coding agent: Muse Code CLI v1.4.25, invoked as `muse exec --yolo --json --model muse-ember-1.0 --reasoning-effort high --prompt-file <milestone prompt>`.
+- One prompt file per milestone or polish pass, run headless. A human reviewed the output between runs (tests, screenshots of the deployed app) and wrote the next prompt.
+- Product runtime: OpenAI-compatible Responses API. Calls go direct to `api.meta.ai/v1` during development and through the Fly.io Sprites gateway's Meta connector in production, so no key lives on the box.
+
+## Build runs
+
+| Run | Scope | Wall time | Model calls | Input tokens (cached) | Output tokens |
+|---|---|---|---|---|---|
+| 1 | M1: Ember client, caps, ledger, router, agent loop, BM25 memory, UI, 39 tests | 23.8 min* | 33 | 4.83M (97.4%) | 64K |
+| 2 | M2: side chats, SSE streaming, rolling summaries, scheduler, approvals, timeline/undo (78 tests) | 6.3 min | 100 | 13.66M (98.4%) | 83K |
+| 3 | M3: skills, parallel workers, artifacts (DOCX/PDF/XLSX/PPTX/HTML), ask-my-files, images, voice, connector adapters (129 tests) | 4.1 min | 75 | 9.59M (98.5%) | 53K |
+| 4 | M4: Home, Feed, Ideas, Goals, memory consolidation, 30-day simulation, budget doc, Sprite deploy script (143 tests) | 4.9 min | 103 | 15.34M (98.6%) | 62K |
+| 6 | Muse-style UI redesign | 3.1 min | 60 | 6.33M (97.7%) | 49K |
+| 7 | UI polish pass 1 | 3.0 min | 35 | 3.38M (96.5%) | 36K |
+| 8 | UI polish pass 2 + natural mock replies + real status | 9.5 min | 153 | 28.48M (99.1%) | 69K |
+| 9 | Fly gateway provider + connectors via gateway (168 tests) | 5.5 min | 101 | 14.53M (98.7%) | 48K |
+| 10 | Screen-by-screen alignment + Boone-style status sheet | 3.3 min | 67 | 7.97M (98.0%) | 40K |
+| 11 | Bug fixes (stuck status, streamed text duplication, layout; 169 tests) | 6.2 min + 13 min hung* | 70 | 14.89M (97.0%) | 33K |
+
+\* Run 1 includes a second agent turn and time idling with a dev server it started. Run 11 finished its work in about 6 minutes, then hung for 13 minutes on `python -m littlemuse --help`, which started the server instead of printing help. We killed the process by hand.
+
+Run 5 (an earlier UI direction) was stopped by us after one minute and logged no usage.
+
+**Totals through run 11:** 118.5M input tokens, 116.7M of them cached (98.5%), and 536K output tokens (140K of those reasoning). At Ember list prices that is **about $0.92** for the whole build. Zero failed model calls and zero retries across about 800 calls.
+
+## What worked well
+
+- **Cost.** Prefix caching carried the build. A 15M-token milestone costs about $0.10 because 98–99% of the input is cached at $0.004/M. Without caching, the same build would cost about $12 in input alone. Caching is what makes an agentic coding loop on Ember fit a $10 budget.
+- **Speed.** After the first run, a full milestone (several modules plus tests) landed in 4–6 minutes.
+- **Reliability.** No failed calls, no retries, no malformed tool calls we noticed.
+- **Instruction following on hard constraints.** It kept "never effort max", the 150K input refusal, a single model-call choke point, mock-only tests, and fresh code across runs without being reminded each time.
+- **Test discipline.** Each run left the suite green and grew it from 39 to 168 tests. Commits were small and logically split.
+- **Product runtime.** The Responses API accepted `prompt_cache_key` and `prompt_cache_retention: "24h"` on the first try. A real chat turn in Little Muse (router call plus a tool-using agent step) costs about $0.0003, with 45–70% cache hits. The Fly gateway Meta connector worked as an OpenAI-compatible base URL with no code changes beyond discovery.
+
+## Friction and feedback
+
+1. **"Don't make live calls" is not fully respected.** Run 2 made a live boot check against the real provider (about $0.00015) before noticing a key was in the environment. Run 1 left a dev server running. Suggestion: a CLI flag or sandbox policy that blocks outbound calls to model APIs for the app under test would make this safe by construction.
+2. **Mocks can leak internals into the UI.** The first MockEmber echoed the system prompt and tool schemas into chat bubbles. Ember wrote a technically valid mock but did not consider how it would look on screen. That took a dedicated pass to fix.
+3. **Visual judgment needs a screenshot loop.** On a first pass, Ember's UI work was functional but unpolished: misaligned widths, nested cards, developer text on user-facing screens, a hard-coded status line. Quality improved a lot once each prompt carried screenshots of the deployed app plus a concrete defect list. Native support for "render this page and look at it" inside Muse Code would remove the human from this loop.
+4. **Streaming plus tools edge case.** With the real model, the text emitted before a tool call was concatenated with the final answer ("…from household memory.Peanuts — Mia has…"). This was caught only on real traffic, not by mock tests. A documented best practice for separating pre-tool text from the final message in Responses streaming would help.
+5. **The default reasoning effort is `max`.** That is an expensive surprise for a small model marketed on cost. We set effort explicitly on every call. A cheaper default, or a loud warning in the SDK quickstart, would save newcomers money.
+6. **Long runs are opaque.** The JSONL stream is detailed but hard to watch. A one-line progress summary per step (files touched, tests run) would help when running headless.
+7. **Context creeps past the 200K price tier.** Late in run 11, each call carried about 240K input tokens. Above 200K, Ember bills the whole request at 3x ($0.30/M input, $1.50/M output). The CLI should compact before crossing 200K, or at least warn.
+8. **Hangs on its own processes.** Commands that start long-running servers (even by accident, as with `--help`) block the run with no timeout. A default per-command timeout would prevent this.
+9. **Cost reporting.** `run.usage` reports tokens but not dollars. Showing cost per run, with the cached and uncached split, would make budget tracking trivial.
+
+## Summary
+
+Muse Ember plus Muse Code took a full personal-agent app (about 25 modules, 168 tests, 9 screens, 6 connectors) from an empty repo to a live deployment in one afternoon for under $1 of model spend. The model is fast, cheap, and dependable at code. Where it still needs a human is visual taste and spotting what looks wrong on screen. A built-in render-and-review loop would close most of that gap.
