@@ -18,14 +18,22 @@ from pydantic import BaseModel
 from .agent import handle_chat, run_turn_stream
 from .approvals import ApprovalStore
 from .artifacts import ArtifactStore, generate_outline
+from .briefing import BriefingStore
 from .chats import ChatStore, maybe_summarize
 from .config import Settings, get_settings
 from .connectors import box_files_from_env, connector_status, semantic_index_from_env
+from .consolidation import (
+    CONSOLIDATION_TITLE, ensure_consolidation_schedule, run_consolidation,
+)
 from .ember_client import (
     BudgetRefused, EmberClient, Ledger, default_provider, estimate_cost,
     estimate_tokens,
 )
+from .feed import FeedStore, exa_search_from_env, get_or_generate_feed
 from .file_library import FileLibrary
+from .goals import GOAL_CHECKIN_TITLE, GoalsStore, ensure_goal_checkin_automation
+from .home import build_home
+from .ideas import IdeasStore, suggest_ideas
 from .mailer import mailer_from_env
 from .memory import MemoryStore, ensure_seed
 from .router import route
@@ -94,6 +102,23 @@ class EditApprovalRequest(BaseModel):
     title: str | None = None
 
 
+class IdeaRequest(BaseModel):
+    title: str = ""
+    body: str = ""
+    kind: str = "reminder"
+    payload: dict = {}
+
+
+class GoalRequest(BaseModel):
+    title: str = ""
+    description: str = ""
+    progress: int = 0
+
+
+class MilestoneRequest(BaseModel):
+    title: str = ""
+
+
 def _sse(payload: dict) -> str:
     return "data: " + json.dumps(payload) + "\n\n"
 
@@ -124,6 +149,14 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     file_library.ensure()
     artifacts = ArtifactStore(settings.db_path, settings.artifacts_dir)
     artifacts.ensure()
+    goals = GoalsStore(settings.db_path)
+    goals.ensure()
+    ideas_store = IdeasStore(settings.db_path)
+    ideas_store.ensure()
+    feed_store = FeedStore(settings.db_path)
+    feed_store.ensure()
+    briefings = BriefingStore(settings.db_path)
+    briefings.ensure()
     main_chat = chats.ensure_main()
 
     # -- scheduler delivery (automations run under the "automation" bucket) --
@@ -143,6 +176,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                 prompt, client, store, scheduler=scheduler,
                 approvals=approvals, bucket="automation",
                 skills=skills, file_library=file_library, artifacts=artifacts,
+                goals=goals,
             )
         except BudgetRefused as exc:
             note = f"Automation '{item['title']}' refused: {exc.friendly}"
@@ -155,14 +189,43 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         timeline.log("automation", note, item["id"])
         return note
 
+    def run_consolidation_job(item: dict) -> str:
+        outcome = run_consolidation(client, store, approvals)
+        if outcome.get("error"):
+            note = f"Memory consolidation refused: {outcome['error']}"
+        elif outcome["approval_ids"]:
+            note = (
+                f"Memory consolidation proposed {len(outcome['approval_ids'])} edit(s) "
+                f"as approvals #{outcome['approval_ids']} (nothing applied yet)"
+            )
+        else:
+            note = "Memory consolidation: no edits proposed for today."
+        timeline.log("consolidation", note, item["id"])
+        return note
+
+    def run_goal_checkin_job(item: dict) -> str:
+        note = goals.check_in_text()
+        timeline.log("goal", note.replace("\n", " ")[:500], item["id"])
+        return note
+
     def deliver(item: dict, late: bool) -> str:
         if item["kind"] == "automation":
+            if item.get("title") == CONSOLIDATION_TITLE:
+                return run_consolidation_job(item)
+            if item.get("title") == GOAL_CHECKIN_TITLE:
+                return run_goal_checkin_job(item)
             return run_automation(item)
         note = f"{item['kind']} due: {item['title']}"
         if late:
             note += " (delivered late — missed while the app was off)"
         timeline.log("delivery", note, item["id"])
         return note
+
+    # M4 background jobs: weekly goal check-in + nightly consolidation.
+    ensure_goal_checkin_automation(scheduler)
+    ensure_consolidation_schedule(
+        scheduler, time_of_day=getattr(settings, "consolidation_time_of_day", "23:00")
+    )
 
     # Startup catch-up: record late deliveries for anything missed while off.
     scheduler.fire_due(deliver)
@@ -181,6 +244,12 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     app.state.deliver = deliver
     app.state.run_automation = run_automation
     app.state.main_chat = main_chat
+    app.state.goals = goals
+    app.state.ideas = ideas_store
+    app.state.feed = feed_store
+    app.state.briefings = briefings
+    app.state.client = client
+    app.state.store = store
 
     @app.on_event("startup")
     def _startup():
@@ -248,7 +317,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             result = handle_chat(
                 message, client, store, scheduler=scheduler, approvals=approvals,
                 skills=skills, file_library=file_library, artifacts=artifacts,
-                image_data_uri=image_uri,
+                image_data_uri=image_uri, goals=goals,
             )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
@@ -325,7 +394,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                 message, client, store, history=history,
                 scheduler=scheduler, approvals=approvals,
                 skills=skills, file_library=file_library, artifacts=artifacts,
-                image_data_uri=image_uri,
+                image_data_uri=image_uri, goals=goals,
             )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
@@ -368,7 +437,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     message, client, store, decision=decision, history=history,
                     scheduler=scheduler, approvals=approvals,
                     skills=skills, file_library=file_library, artifacts=artifacts,
-                    image_data_uri=image_uri,
+                    image_data_uri=image_uri, goals=goals,
                 )
                 while True:
                     try:
@@ -720,6 +789,160 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             return JSONResponse({"error": str(exc)}, status_code=400)
         timeline.log("file", f"Imported Box file {saved['name']}", None)
         return saved
+
+    # -- M4: Home, Feed, Ideas, Goals, consolidation ----------------------------
+    def _feed_emails():
+        try:
+            return approvals.list_emails()[:3]
+        except Exception:
+            return []
+
+    @app.get("/api/home")
+    def home():
+        return build_home(
+            client=client, scheduler=scheduler, approvals=approvals,
+            feed_store=feed_store, goals=goals, briefings=briefings,
+            memory_store=store,
+        )
+
+    @app.get("/api/feed")
+    def feed_list(day: str | None = None):
+        if day:
+            return {"day": day, "items": feed_store.list_for_day(day)}
+        return {"items": feed_store.latest(limit=20)}
+
+    @app.post("/api/feed/generate")
+    def feed_generate():
+        exa = exa_search_from_env()
+        outcome = get_or_generate_feed(
+            feed_store, client=client, memory_store=store, scheduler=scheduler,
+            approvals=approvals, emails=_feed_emails(), exa_search=exa,
+        )
+        timeline.log(
+            "feed",
+            f"Feed generated ({outcome['source']}, {len(outcome['items'])} items, fresh={outcome['fresh']})",
+            None,
+        )
+        return outcome
+
+    @app.get("/api/ideas")
+    def ideas_list(status: str | None = None):
+        # Lazily top up from memory+reminders (zero spend).
+        open_titles = [i["title"] for i in ideas_store.list_ideas(status="open")]
+        for idea in suggest_ideas(store, scheduler, approvals, open_titles):
+            ideas_store.create_idea(
+                idea["title"], idea["body"], idea["kind"], idea["payload"]
+            )
+        return {"ideas": ideas_store.list_ideas(status=status)}
+
+    @app.post("/api/ideas")
+    def idea_create(body: IdeaRequest):
+        try:
+            created = ideas_store.create_idea(
+                body.title, body.body, body.kind, body.payload
+            )
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        timeline.log("idea", f"Created idea #{created['id']}: {created['title']}", created["id"])
+        return created
+
+    @app.post("/api/ideas/{idea_id}/accept")
+    def idea_accept(idea_id: int):
+        try:
+            outcome = ideas_store.accept(
+                idea_id, scheduler=scheduler, approvals=approvals
+            )
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404 if "not found" in str(exc) else 400)
+        timeline.log(
+            "idea",
+            f"Accepted idea #{idea_id} ({outcome['receipt']['kind']})",
+            idea_id,
+        )
+        return outcome
+
+    @app.post("/api/ideas/{idea_id}/dismiss")
+    def idea_dismiss(idea_id: int):
+        try:
+            dismissed = ideas_store.dismiss(idea_id)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        if dismissed is None:
+            return JSONResponse({"error": "idea not found"}, status_code=404)
+        timeline.log("idea", f"Dismissed idea #{idea_id}", idea_id)
+        return dismissed
+
+    @app.get("/api/goals")
+    def goals_list(status: str | None = None):
+        return {"goals": goals.list_goals(status=status)}
+
+    @app.post("/api/goals")
+    def goal_create(body: GoalRequest):
+        try:
+            created = goals.create_goal(body.title, body.description, body.progress)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        timeline.log("goal", f"Created goal #{created['id']}: {created['title']}", created["id"])
+        return created
+
+    @app.get("/api/goals/{goal_id}")
+    def goal_get(goal_id: int):
+        goal = goals.get(goal_id)
+        if goal is None:
+            return JSONResponse({"error": "goal not found"}, status_code=404)
+        return goal
+
+    @app.post("/api/goals/{goal_id}/milestones")
+    def goal_add_milestone(goal_id: int, body: MilestoneRequest):
+        try:
+            milestone = goals.add_milestone(goal_id, body.title)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        if milestone is None:
+            return JSONResponse({"error": "goal not found"}, status_code=404)
+        timeline.log("goal", f"Added milestone to goal #{goal_id}", goal_id)
+        return goal_get(goal_id)
+
+    @app.post("/api/goals/{goal_id}/progress")
+    def goal_set_progress(goal_id: int, body: GoalRequest):
+        updated = goals.update_progress(goal_id, body.progress)
+        if updated is None:
+            return JSONResponse({"error": "goal not found"}, status_code=404)
+        timeline.log("goal", f"Goal #{goal_id} at {updated['progress']}%", goal_id)
+        return updated
+
+    @app.post("/api/goals/{goal_id}/milestones/{milestone_id}/done")
+    def goal_milestone_done(goal_id: int, milestone_id: int):
+        updated = goals.set_milestone_done(milestone_id, True)
+        if updated is None or updated["id"] != goal_id:
+            return JSONResponse({"error": "milestone not found"}, status_code=404)
+        timeline.log("goal", f"Goal #{goal_id} milestone #{milestone_id} done", goal_id)
+        return updated
+
+    @app.post("/api/goals/{goal_id}/milestones/{milestone_id}/reopen")
+    def goal_milestone_reopen(goal_id: int, milestone_id: int):
+        updated = goals.set_milestone_done(milestone_id, False)
+        if updated is None or updated["id"] != goal_id:
+            return JSONResponse({"error": "milestone not found"}, status_code=404)
+        timeline.log("goal", f"Goal #{goal_id} milestone #{milestone_id} reopened", goal_id)
+        return updated
+
+    @app.post("/api/memory/consolidation/run")
+    def consolidation_run(day: str | None = None):
+        outcome = run_consolidation(client, store, approvals, day_iso=day)
+        timeline.log(
+            "consolidation",
+            f"Consolidation run: {len(outcome['approval_ids'])} proposed edit(s), "
+            "nothing applied without approval",
+            None,
+        )
+        return outcome
+
+    @app.get("/api/memory/consolidation/day")
+    def consolidation_day(day: str | None = None):
+        from .briefing import today_iso
+
+        return {"day": day or today_iso()}
 
     # -- budget (M1) ------------------------------------------------------------
     @app.get("/api/budget")
