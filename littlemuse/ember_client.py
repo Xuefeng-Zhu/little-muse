@@ -1,0 +1,794 @@
+"""ember_client: the single choke point for every model call (M1).
+
+All model traffic goes through EmberClient: pricing, pre-flight cost
+estimates, budget caps, graceful degradation (full -> terse -> read-only),
+and the SQLite spend ledger. There is no other place in the product that
+talks to a model.
+
+Model: muse-ember-1.0 via the OpenAI-compatible Responses API
+(base_url https://api.meta.ai/v1, key from META_API_KEY; the key is never
+logged or printed). Every call sets reasoning effort explicitly
+(minimal/low/medium — never max), max_output_tokens, a per-feature
+prompt_cache_key, and prompt_cache_retention "24h".
+"""
+from __future__ import annotations
+
+import contextvars
+import json
+import os
+import sqlite3
+import threading
+import time
+import zlib
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .ember_client_constants import BASE_URL, MODEL
+
+# --- Pricing: USD per 1M tokens ----------------------------------------------
+# Cached / input / output. Requests over 200K input tokens are repriced
+# as a whole request at the "large" tier; prices() below encodes that.
+RATES = {
+    "standard": {"cached": 0.004, "input": 0.10, "output": 0.50},  # <= 200K
+    "large": {"cached": 0.012, "input": 0.30, "output": 1.50},  # > 200K
+}
+LARGE_TIER_THRESHOLD = 200_000
+MAX_INPUT_TOKENS = 150_000  # hard refusal (tier jumps at 200K; never let one in)
+EFFORTS = ("minimal", "low", "medium")  # effort is always set; NEVER "max"
+TERSE_MAX_OUTPUT = 512  # terse mode caps output length on top of minimal effort
+TERSE_RATIO = 0.80  # at >=80% of the hard stop the app goes terse
+CACHE_RETENTION = "24h"
+
+# Frozen system prompt: identical bytes, first, on every call. Keep the
+# prefix stable so the prompt cache can reuse it. The per-feature cache key
+# is derived from this prefix plus the feature name ("littlemuse-<feature>-v1").
+STABLE_PREFIX = (
+    "You are Little Muse, a household assistant for the fictional demo Lin "
+    "family (two adults and toddler Mia, who is allergic to peanuts). Be "
+    "concise, warm, and factual. Ground answers in retrieved memory context "
+    "when provided. You never place real orders, send real email, or act "
+    "outside this app. If a request is unsafe or impossible, say so briefly."
+)
+
+
+def price(
+    input_tokens: int, cached_tokens: int, output_tokens: int
+) -> tuple[float, str]:
+    """USD cost and tier for one call.
+
+    output_tokens is the TOTAL output (including reasoning tokens), matching
+    API usage semantics; reasoning tokens are recorded separately for display.
+    Cached tokens are a subset of input tokens and billed at the cached rate.
+    """
+    tier = "large" if (input_tokens or 0) > LARGE_TIER_THRESHOLD else "standard"
+    r = RATES[tier]
+    cached = max(0, min(int(cached_tokens or 0), int(input_tokens or 0)))
+    uncached = max(0, int(input_tokens or 0) - cached)
+    cost = (
+        cached * r["cached"] + uncached * r["input"] + int(output_tokens or 0) * r["output"]
+    ) / 1_000_000
+    return cost, tier
+
+
+def _text_of(obj: Any) -> str:
+    if obj is None:
+        return ""
+    if isinstance(obj, str):
+        return obj
+    if isinstance(obj, (int, float)):
+        return str(obj)
+    if isinstance(obj, (list, tuple)):
+        return " ".join(_text_of(o) for o in obj)
+    if isinstance(obj, dict):
+        return " ".join(_text_of(v) for v in obj.values())
+    return str(obj)
+
+
+def estimate_tokens(messages: Any) -> int:
+    """Conservative token estimate (~4 chars/token). Pre-flight only."""
+    return max(0, (len(_text_of(messages)) + 3) // 4)
+
+
+def estimate_cost(est_input: int, max_output: int) -> float:
+    """Worst-case cost for pre-flight: uncached input + full output."""
+    tier = "large" if est_input > LARGE_TIER_THRESHOLD else "standard"
+    r = RATES[tier]
+    return (est_input * r["input"] + max_output * r["output"]) / 1_000_000
+
+
+class BudgetRefused(Exception):
+    """A call was refused by a budget guard. Carries a friendly message."""
+
+    def __init__(self, reason: str, friendly: str):
+        super().__init__(friendly)
+        self.reason = reason
+        self.friendly = friendly
+
+
+class TooLargeInput(BudgetRefused):
+    """Input would exceed the 150K-token hard refusal."""
+
+    def __init__(self, est_input: int):
+        super().__init__(
+            "too_large",
+            f"That message is too large for Little Muse (about {est_input:,} "
+            "tokens; the limit is 150,000). Please shorten it and ask again.",
+        )
+        self.est_input = est_input
+
+
+READONLY_MSG = (
+    "You've reached the budget cap (the $8 hard stop on the $10 product "
+    "cap). Little Muse is now in read-only mode: memory and the budget "
+    "page still work, but no new model calls can run. Reset the ledger "
+    "from the Budget page to keep going."
+)
+
+
+def mode_for(spent: float, hard_stop: float) -> str:
+    """full -> terse (>=80%) -> readonly (>=100%)."""
+    if hard_stop > 0 and spent >= hard_stop:
+        return "readonly"
+    if hard_stop > 0 and spent >= TERSE_RATIO * hard_stop:
+        return "terse"
+    return "full"
+
+
+# --- SQLite spend ledger ------------------------------------------------------
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    ts_iso TEXT NOT NULL,
+    feature TEXT NOT NULL,
+    bucket TEXT NOT NULL,
+    model TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    cached_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+    tier TEXT NOT NULL DEFAULT 'standard',
+    cost_usd REAL NOT NULL DEFAULT 0,
+    latency_ms REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'ok',
+    error TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_calls_ts ON calls(ts);
+CREATE INDEX IF NOT EXISTS idx_calls_feature ON calls(feature);
+"""
+
+
+class Ledger:
+    """Append-only spend ledger. Only status='ok' rows count toward spend."""
+
+    def __init__(self, db_path):
+        self.db_path = Path(db_path)
+        self._lock = threading.RLock()  # reentrant: record() -> _connect() -> ensure()
+        self._ensured = False
+
+    def ensure(self) -> None:
+        if self._ensured:
+            return
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            if self._ensured:
+                return
+            con = sqlite3.connect(str(self.db_path))
+            try:
+                con.executescript(SCHEMA)
+                con.commit()
+            finally:
+                con.close()
+            self._ensured = True
+
+    def _connect(self):
+        self.ensure()
+        return sqlite3.connect(str(self.db_path))
+
+    def record(
+        self,
+        *,
+        feature: str,
+        bucket: str,
+        model: str,
+        input_tokens: int = 0,
+        cached_tokens: int = 0,
+        output_tokens: int = 0,
+        reasoning_tokens: int = 0,
+        tier: str = "standard",
+        cost_usd: float = 0.0,
+        latency_ms: float = 0.0,
+        status: str = "ok",
+        error: str | None = None,
+    ) -> int:
+        now = time.time()
+        with self._lock:
+            con = self._connect()
+            try:
+                cur = con.execute(
+                    "INSERT INTO calls (ts, ts_iso, feature, bucket, model, "
+                    "input_tokens, cached_tokens, output_tokens, reasoning_tokens, "
+                    "tier, cost_usd, latency_ms, status, error) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        now,
+                        datetime.fromtimestamp(now, timezone.utc).isoformat(),
+                        feature,
+                        bucket,
+                        model,
+                        int(input_tokens),
+                        int(cached_tokens),
+                        int(output_tokens),
+                        int(reasoning_tokens),
+                        tier,
+                        float(cost_usd),
+                        float(latency_ms),
+                        status,
+                        error,
+                    ),
+                )
+                con.commit()
+                return cur.lastrowid or 0
+            finally:
+                con.close()
+
+    def _one(self, sql: str, params=(), default=0.0):
+        with self._lock:
+            con = self._connect()
+            try:
+                row = con.execute(sql, params).fetchone()
+            finally:
+                con.close()
+        return default if row is None or row[0] is None else row[0]
+
+    def spent_total(self) -> float:
+        return float(
+            self._one("SELECT COALESCE(SUM(cost_usd),0) FROM calls WHERE status='ok'")
+        )
+
+    def spent_today(self, today_iso: str | None = None) -> float:
+        day = today_iso or datetime.now(timezone.utc).date().isoformat()
+        return float(
+            self._one(
+                "SELECT COALESCE(SUM(cost_usd),0) FROM calls "
+                "WHERE status='ok' AND substr(ts_iso,1,10)=?",
+                (day,),
+            )
+        )
+
+    def spent_by_feature(self) -> dict:
+        with self._lock:
+            con = self._connect()
+            try:
+                rows = con.execute(
+                    "SELECT feature, COALESCE(SUM(cost_usd),0), COUNT(*) FROM calls "
+                    "WHERE status='ok' GROUP BY feature"
+                ).fetchall()
+            finally:
+                con.close()
+        return {r[0]: {"spent": float(r[1]), "calls": int(r[2])} for r in rows}
+
+    def spent_by_bucket(self) -> dict:
+        with self._lock:
+            con = self._connect()
+            try:
+                rows = con.execute(
+                    "SELECT bucket, COALESCE(SUM(cost_usd),0), COUNT(*) FROM calls "
+                    "WHERE status='ok' GROUP BY bucket"
+                ).fetchall()
+            finally:
+                con.close()
+        return {r[0]: {"spent": float(r[1]), "calls": int(r[2])} for r in rows}
+
+    def totals(self) -> dict:
+        with self._lock:
+            con = self._connect()
+            try:
+                row = con.execute(
+                    "SELECT COUNT(*), COALESCE(SUM(cost_usd),0), "
+                    "COALESCE(SUM(input_tokens),0), COALESCE(SUM(cached_tokens),0), "
+                    "COALESCE(SUM(output_tokens),0), COALESCE(SUM(reasoning_tokens),0) "
+                    "FROM calls WHERE status='ok'"
+                ).fetchone()
+            finally:
+                con.close()
+        calls, spent, inp, cached, out, reasoning = row
+        return {
+            "calls": int(calls),
+            "spent": float(spent),
+            "input_tokens": int(inp),
+            "cached_tokens": int(cached),
+            "output_tokens": int(out),
+            "reasoning_tokens": int(reasoning),
+            "cache_hit_pct": (100.0 * cached / inp) if inp else 0.0,
+        }
+
+    def first_ts(self) -> float | None:
+        val = self._one("SELECT MIN(ts) FROM calls WHERE status='ok'", default=None)
+        return None if val is None else float(val)
+
+    def recent(self, limit: int = 50) -> list:
+        with self._lock:
+            con = self._connect()
+            try:
+                rows = con.execute(
+                    "SELECT id, ts_iso, feature, bucket, model, input_tokens, "
+                    "cached_tokens, output_tokens, reasoning_tokens, tier, cost_usd, "
+                    "latency_ms, status, error FROM calls ORDER BY id DESC LIMIT ?",
+                    (int(limit),),
+                ).fetchall()
+            finally:
+                con.close()
+        keys = (
+            "id", "ts_iso", "feature", "bucket", "model", "input_tokens",
+            "cached_tokens", "output_tokens", "reasoning_tokens", "tier",
+            "cost_usd", "latency_ms", "status", "error",
+        )
+        return [dict(zip(keys, r)) for r in rows]
+
+    def clear(self) -> None:
+        """Demo reset: empties the ledger. Spend history is gone."""
+        with self._lock:
+            con = self._connect()
+            try:
+                con.execute("DELETE FROM calls")
+                con.commit()
+            finally:
+                con.close()
+
+
+# --- Providers ------------------------------------------------------------------
+
+@dataclass
+class ProviderResult:
+    text: str
+    tool_calls: list = field(default_factory=list)  # [{call_id, name, arguments}]
+    usage: dict = field(default_factory=dict)  # input/cached/output/reasoning
+
+
+def _last_user_text(messages) -> str:
+    if isinstance(messages, str):
+        return messages
+    if isinstance(messages, list):
+        for item in reversed(messages):
+            if isinstance(item, dict) and item.get("role") == "user":
+                return _text_of(item.get("content", ""))
+    return _text_of(messages)
+
+
+class EmberProvider:
+    """Real provider: muse-ember-1.0 on the OpenAI-compatible Responses API."""
+
+    def __init__(self, api_key: str, base_url: str = BASE_URL, model: str = MODEL):
+        if not api_key:
+            raise RuntimeError("META_API_KEY is required for the real provider")
+        self.api_key = api_key
+        self.base_url = base_url
+        self.model = model
+
+    def create(self, *, model, messages, effort, max_output_tokens, tools=None,
+               prompt_cache_key=None, prompt_cache_retention=None, json_schema=None):
+        from openai import OpenAI  # local: keeps mock/tests free of the SDK
+
+        client = OpenAI(base_url=self.base_url, api_key=self.api_key)
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "input": messages,
+            "reasoning": {"effort": effort},
+            "max_output_tokens": max_output_tokens,
+            "prompt_cache_key": prompt_cache_key,
+            "prompt_cache_retention": prompt_cache_retention,
+        }
+        if tools:
+            kwargs["tools"] = tools
+        if json_schema is not None:
+            kwargs["text"] = {
+                "format": {
+                    "type": "json_schema",
+                    "name": "littlemuse_structured",
+                    "schema": json_schema,
+                    "strict": True,
+                }
+            }
+        resp = client.responses.create(**kwargs)
+        text = getattr(resp, "output_text", "") or ""
+        tool_calls = []
+        for item in getattr(resp, "output", []) or []:
+            if getattr(item, "type", None) == "function_call":
+                try:
+                    args = json.loads(getattr(item, "arguments", "") or "{}")
+                except (ValueError, TypeError):
+                    args = {}
+                tool_calls.append(
+                    {
+                        "call_id": getattr(item, "call_id", "") or "",
+                        "name": getattr(item, "name", "") or "",
+                        "arguments": args,
+                    }
+                )
+        usage_obj = getattr(resp, "usage", None)
+        inp = int(getattr(usage_obj, "input_tokens", 0) or 0)
+        out = int(getattr(usage_obj, "output_tokens", 0) or 0)
+        cached = 0
+        reasoning = 0
+        in_det = getattr(usage_obj, "input_tokens_details", None)
+        if in_det is not None:
+            cached = int(getattr(in_det, "cached_tokens", 0) or 0)
+        out_det = getattr(usage_obj, "output_tokens_details", None)
+        if out_det is not None:
+            reasoning = int(getattr(out_det, "reasoning_tokens", 0) or 0)
+        return ProviderResult(
+            text=text,
+            tool_calls=tool_calls,
+            usage={
+                "input_tokens": inp,
+                "cached_tokens": cached,
+                "output_tokens": out,
+                "reasoning_tokens": reasoning,
+            },
+        )
+
+
+class MockEmber:
+    """Test provider: deterministic, realistic fake usage, zero spend.
+
+    Heuristics (keyword-based, no model) let router/agent tests run against a
+    fully scripted fake. Flip force_tool_loop for agent step-limit tests and
+    garbage for router JSON-fallback tests.
+    """
+
+    def __init__(self):
+        self.calls = 0
+        self.last: dict = {}
+        self.history: list = []
+        self.force_tool_loop = False
+        self.garbage = False
+
+    def create(self, *, model, messages, effort, max_output_tokens, tools=None,
+               prompt_cache_key=None, prompt_cache_retention=None, json_schema=None):
+        self.calls += 1
+        snap = {
+            "model": model,
+            "messages": messages,
+            "effort": effort,
+            "max_output_tokens": max_output_tokens,
+            "tools": tools,
+            "prompt_cache_key": prompt_cache_key,
+            "prompt_cache_retention": prompt_cache_retention,
+            "json_schema": json_schema,
+        }
+        self.last = snap
+        self.history.append(snap)
+        flat = _text_of(messages)
+        user = _last_user_text(messages).lower()
+        inp = max(1, estimate_tokens(messages))
+        n = zlib.crc32(flat.encode("utf-8"))
+        cached = int(inp * (0.55 + 0.30 * ((n % 1000) / 1000.0)))
+        cached = max(0, min(cached, inp))
+        reasoning = {"minimal": 0, "low": 40, "medium": 240}.get(effort, 0)
+        text, tool_calls, out_base = "", [], 90 + (n % 140)
+
+        if json_schema is not None:
+            if self.garbage:
+                text = "not json at all (mock)"
+                out_base = 20
+            else:
+                text = json.dumps(self._route(user))
+        elif self.force_tool_loop and tools:
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "memory_search",
+                 "arguments": {"query": user[:80]}}
+            ]
+        elif "function_call_output" in flat:
+            text = self._after_tools(flat)
+        elif tools and "remember" in user:
+            raw = _last_user_text(messages)
+            fact = self._extract_fact(raw)
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "remember_fact",
+                 "arguments": {"fact": fact}}
+            ]
+        elif tools and self._wants_memory(user):
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "memory_search",
+                 "arguments": {"query": _last_user_text(messages)[:120]}}
+            ]
+        else:
+            text = self._plain_answer(user, flat)
+        out_total = min(out_base + reasoning, max_output_tokens) if max_output_tokens else out_base + reasoning
+        out_total = max(out_total, reasoning)
+        return ProviderResult(
+            text=text,
+            tool_calls=tool_calls,
+            usage={
+                "input_tokens": inp,
+                "cached_tokens": cached,
+                "output_tokens": out_total,
+                "reasoning_tokens": reasoning,
+            },
+        )
+
+    @staticmethod
+    def _route(user: str) -> dict:
+        if "remember" in user:
+            return {"intent": "remember", "needs_tools": True, "effort": "minimal"}
+        if "remind" in user:
+            return {"intent": "reminder", "needs_tools": True, "effort": "minimal"}
+        if any(w in user for w in ("allerg", "peanut", "mia", "rememberfact")):
+            return {"intent": "memory_query", "needs_tools": True, "effort": "minimal"}
+        return {"intent": "chat", "needs_tools": False, "effort": "low"}
+
+    @staticmethod
+    def _extract_fact(raw: str) -> str:
+        import re
+
+        m = re.search(r"remember\s(?:that\s)?(?P<fact>.+)", raw, re.I | re.S)
+        fact = m.group("fact").strip().rstrip(".") if m else raw.strip()
+        return (fact[:1].upper() + fact[1:]) if fact else fact
+
+    @staticmethod
+    def _wants_memory(user: str) -> bool:
+        return any(
+            w in user
+            for w in ("allerg", "peanut", "mia", "what", "when", "who", "where", "how")
+        )
+
+    @staticmethod
+    def _after_tools(flat: str) -> str:
+        idx = flat.rfind("function_call_output")
+        tail = flat[idx: idx + 600] if idx >= 0 else ""
+        if "saved fact" in tail.lower() or "user.md" in tail.lower():
+            fact = MockEmber._extract_fact(flat)
+            return f"Saved to memory: {fact}" if fact else f"Saved: {tail.strip()[:200]}"
+        if "no matching memory" in tail.lower():
+            return "I searched memory and found nothing on that yet."
+        return f"From memory: {tail.strip()[:300]}"
+
+    @staticmethod
+    def _plain_answer(user: str, flat: str) -> str:
+        if "allerg" in user or "peanut" in user:
+            return (
+                "Mia is allergic to peanuts (see people/mia.md), so I won't "
+                "suggest peanut snacks for her."
+            )
+        if "week" in user or "schedule" in user:
+            return "This week is light: nothing urgent on the calendar based on memory."
+        return "Happy to help. (Mock answer — set LITTLEMUSE_PROVIDER=real for live replies.)"
+
+
+# --- EmberClient: the one way to call a model ---------------------------------
+
+@dataclass
+class ChatResult:
+    text: str
+    tool_calls: list = field(default_factory=list)
+    usage: dict = field(default_factory=dict)
+    cost_usd: float = 0.0
+    latency_ms: float = 0.0
+    cache_hit_pct: float = 0.0
+    mode: str = "full"
+    effort: str = "low"
+    max_output_tokens: int = 0
+
+
+_turn_spent: contextvars.ContextVar = contextvars.ContextVar(
+    "littlemuse_turn_spent", default=None
+)
+
+
+def default_provider(settings):
+    if settings.provider == "mock":
+        return MockEmber()
+    if settings.provider == "real":
+        return EmberProvider(
+            api_key=os.environ.get("META_API_KEY", ""),
+            base_url=settings.base_url,
+            model=settings.model,
+        )
+    raise RuntimeError(
+        f"Unknown LITTLEMUSE_PROVIDER {settings.provider!r}; use 'mock' or 'real'."
+    )
+
+
+class EmberClient:
+    """Sole entry point for model calls: caps, ledger, modes, cache params."""
+
+    def __init__(self, settings, ledger: Ledger | None = None, provider=None):
+        from .config import Settings  # local: config imports constants only
+
+        assert isinstance(settings, Settings)
+        self.settings = settings
+        self.ledger = ledger or Ledger(settings.db_path)
+        self.provider = provider
+
+    @property
+    def _provider(self):
+        if self.provider is None:
+            self.provider = default_provider(self.settings)
+        return self.provider
+
+    # -- budget state -----------------------------------------------------------
+    def spent(self) -> float:
+        return self.ledger.spent_total()
+
+    def mode(self) -> str:
+        return mode_for(self.spent(), self.settings.hard_stop)
+
+    def budget(self) -> dict:
+        s = self.settings
+        spent = self.spent()
+        tot = self.ledger.totals()
+        mode = mode_for(spent, s.hard_stop)
+        remaining = max(0.0, s.hard_stop - spent)
+        first = self.ledger.first_ts()
+        projected = None
+        if spent > 0 and first:
+            span_days = max((time.time() - first) / 86400.0, 1.0)
+            rate = spent / span_days
+            projected = (remaining / rate) if rate > 0 else None
+        return {
+            "spent": spent,
+            "hard_stop": s.hard_stop,
+            "abs_cap": s.abs_cap,
+            "remaining": remaining,
+            "remaining_to_abs": max(0.0, s.abs_cap - spent),
+            "spent_pct": (spent / s.hard_stop) if s.hard_stop else 0.0,
+            "mode": mode,
+            "terse": mode == "terse",
+            "readonly": mode == "readonly",
+            "today_spent": self.ledger.spent_today(),
+            "daily_cap": s.daily_cap,
+            "per_turn_cap": s.per_turn_cap,
+            "per_feature": self.ledger.spent_by_feature(),
+            "per_bucket": self.ledger.spent_by_bucket(),
+            "cache_hit_pct": tot["cache_hit_pct"],
+            "calls": tot["calls"],
+            "input_tokens": tot["input_tokens"],
+            "cached_tokens": tot["cached_tokens"],
+            "output_tokens": tot["output_tokens"],
+            "reasoning_tokens": tot["reasoning_tokens"],
+            "projected_days": projected,
+            "first_call_ts": first,
+            "provider": s.provider,
+            "model": s.model,
+        }
+
+    # -- turn scoping (per-turn cap) ---------------------------------------------
+    @contextmanager
+    def turn_scope(self):
+        token = _turn_spent.set(0.0)
+        try:
+            yield
+        finally:
+            _turn_spent.reset(token)
+
+    # -- the one call -------------------------------------------------------------
+    def chat(
+        self,
+        feature: str,
+        messages,
+        *,
+        effort: str = "low",
+        max_output_tokens: int = 1024,
+        bucket: str | None = None,
+        tools=None,
+        json_schema=None,
+    ) -> ChatResult:
+        if effort not in EFFORTS:
+            raise ValueError(
+                f"effort must be one of {EFFORTS} (never 'max'); got {effort!r}"
+            )
+        s = self.settings
+        bucket = bucket or s.default_bucket
+        mode = self.mode()
+        if mode == "readonly":
+            raise BudgetRefused("readonly", READONLY_MSG)
+        if mode == "terse":
+            effort = "minimal"
+            max_output_tokens = min(max_output_tokens, TERSE_MAX_OUTPUT)
+
+        est_input = estimate_tokens(messages)
+        est_cost = estimate_cost(est_input, max_output_tokens)
+        if est_input > MAX_INPUT_TOKENS:
+            self._record(feature, bucket, "refused", est_input, 0, 0, 0, "standard",
+                         0.0, 0.0, f"input ~{est_input} tokens exceeds 150K cap")
+            raise TooLargeInput(est_input)
+
+        spent = self.spent()
+        turn_spent = _turn_spent.get()
+        turn_spent = 0.0 if turn_spent is None else turn_spent
+        bucket_spent = self.ledger.spent_by_bucket().get(bucket, {"spent": 0.0})["spent"]
+        today_spent = self.ledger.spent_today()
+        checks = [
+            ("hard_stop", s.hard_stop, spent,
+             f"this request (about ${est_cost:.4f} worst-case) would cross the "
+             f"${s.hard_stop:.2f} budget hard stop"),
+            ("abs_cap", s.abs_cap, spent,
+             f"this request (about ${est_cost:.4f} worst-case) would cross the "
+             f"${s.abs_cap:.2f} product cap"),
+            ("daily_cap", s.daily_cap, today_spent,
+             f"today's ${s.daily_cap:.2f} budget is used up"),
+            ("per_turn_cap", s.per_turn_cap, turn_spent,
+             f"this turn would cross the ${s.per_turn_cap:.2f} per-turn cap"),
+        ]
+        for name, cap, used, detail in checks:
+            if cap is not None and used + est_cost > cap:
+                self._record(feature, bucket, "refused", est_input, 0, 0, 0,
+                             "standard", 0.0, 0.0, f"{name}: {detail}")
+                raise BudgetRefused(
+                    name,
+                    f"Stopped that call to protect the budget: {detail}. "
+                    "Your memory and budget page still work.",
+                )
+        bucket_cap = s.bucket_caps.get(bucket)
+        if bucket_cap is None:
+            bucket_cap = s.hard_stop
+        if bucket_spent + est_cost > bucket_cap:
+            self._record(feature, bucket, "refused", est_input, 0, 0, 0, "standard",
+                         0.0, 0.0, f"bucket '{bucket}' cap ${bucket_cap:.2f}")
+            raise BudgetRefused(
+                "bucket_cap",
+                f"The '{bucket}' budget bucket (${bucket_cap:.2f}) is used up. "
+                "Your memory and budget page still work.",
+            )
+
+        t0 = time.monotonic()
+        try:
+            result = self._provider.create(
+                model=s.model,
+                messages=messages,
+                effort=effort,
+                max_output_tokens=max_output_tokens,
+                tools=tools,
+                prompt_cache_key=f"littlemuse-{feature}-v1",
+                prompt_cache_retention=CACHE_RETENTION,
+                json_schema=json_schema,
+            )
+        except BudgetRefused:
+            raise
+        except Exception as exc:  # provider/network error: log, don't spend
+            latency = (time.monotonic() - t0) * 1000
+            self._record(feature, bucket, "error", est_input, 0, 0, 0, "standard",
+                         0.0, latency, f"{type(exc).__name__}: {exc}")
+            raise
+        latency = (time.monotonic() - t0) * 1000
+        usage = result.usage or {}
+        inp = int(usage.get("input_tokens", 0))
+        cached = int(usage.get("cached_tokens", 0))
+        out = int(usage.get("output_tokens", 0))
+        reasoning = int(usage.get("reasoning_tokens", 0))
+        cost, tier = price(inp, cached, out)
+        self._record(feature, bucket, "ok", inp, cached, out, reasoning, tier,
+                     cost, latency, None)
+        if turn_spent is not None and _turn_spent.get() is not None:
+            _turn_spent.set(turn_spent + cost)
+        return ChatResult(
+            text=result.text,
+            tool_calls=result.tool_calls,
+            usage={
+                "input_tokens": inp,
+                "cached_tokens": cached,
+                "output_tokens": out,
+                "reasoning_tokens": reasoning,
+                "tier": tier,
+            },
+            cost_usd=cost,
+            latency_ms=latency,
+            cache_hit_pct=(100.0 * cached / inp) if inp else 0.0,
+            mode=mode,
+            effort=effort,
+            max_output_tokens=max_output_tokens,
+        )
+
+    def _record(self, feature, bucket, status, inp, cached, out, reasoning,
+                tier, cost, latency, error):
+        self.ledger.record(
+            feature=feature, bucket=bucket, model=self.settings.model,
+            input_tokens=inp, cached_tokens=cached, output_tokens=out,
+            reasoning_tokens=reasoning, tier=tier, cost_usd=cost,
+            latency_ms=latency, status=status, error=error,
+        )
