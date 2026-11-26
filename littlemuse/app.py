@@ -13,7 +13,7 @@ import json
 import threading
 from pathlib import Path
 
-from fastapi import FastAPI, Query, UploadFile
+from fastapi import FastAPI, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -366,6 +366,17 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     @app.get("/static/avatar-512.png")
     def avatar_512():
         return FileResponse(str(STATIC_DIR / "avatar-512.png"), media_type="image/png")
+
+    @app.get("/static/avatars/{frame}")
+    def avatar_frame(frame: str):
+        if frame not in (
+            "boone-idle-128.webp", "boone-idle-384.webp",
+            "boone-thinking-128.webp", "boone-thinking-384.webp",
+            "boone-working-128.webp", "boone-working-384.webp",
+            "boone-happy-128.webp", "boone-happy-384.webp",
+        ):
+            raise HTTPException(status_code=404, detail="not found")
+        return FileResponse(str(STATIC_DIR / "avatars" / frame), media_type="image/webp")
 
     @app.get("/api/profile/avatar")
     def avatar_get():
