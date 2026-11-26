@@ -18,8 +18,8 @@
 
 <aside id="sidebar" aria-label="Main navigation">
   <div class="brand">
-    <img class="avatar avatar-sm" src="/static/avatar-96.png" srcset="/static/avatar-96.png 96w, /static/avatar-192.png 192w, /static/avatar-512.png 512w" sizes="32px" alt="Little Muse avatar">
-    <span class="brand-name">Little Muse</span>
+    <span class="js-avatar avatar-holder-sm" aria-label="Avatar"><span class="av-badge" hidden></span></span>
+    <span class="brand-name js-agent-name">Little Muse</span>
   </div>
   <nav role="tablist" aria-label="Sections" id="main-nav">
     <button role="tab" data-tab="home" aria-selected="false" class="nav-item">
@@ -90,11 +90,9 @@
 <main id="content">
   <header id="agent-header">
     <button id="agent-header-btn" aria-haspopup="dialog" aria-label="Open status panel">
-      <span class="avatar-wrap">
-        <img class="avatar" src="/static/avatar-96.png" srcset="/static/avatar-96.png 1x, /static/avatar-192.png 2x, /static/avatar-512.png 3x" sizes="36px" width="36" height="36" alt="Little Muse avatar" style="opacity:1">
-      </span>
+      <span class="js-avatar avatar-holder" aria-label="Avatar"><span class="av-badge" hidden></span></span>
       <span class="agent-text">
-        <span class="agent-name">Little Muse</span>
+        <span class="agent-name js-agent-name">Little Muse</span>
         <span class="agent-status"><span class="status-dot" id="agent-status-dot" aria-hidden="true"></span><span id="agent-status">Idle</span></span>
       </span>
     </button>
@@ -114,10 +112,10 @@
       </div>
       <div class="status-hero">
         <div class="status-av-wrap">
-          <img class="avatar status-avatar" src="/static/avatar-96.png" srcset="/static/avatar-96.png 96w, /static/avatar-192.png 192w, /static/avatar-512.png 512w" sizes="96px" alt="Little Muse avatar">
+          <span class="js-avatar avatar-holder-lg" aria-label="Avatar"><span class="av-badge" hidden></span></span>
           <button class="edit-badge" id="status-edit-avatar" aria-label="Edit avatar" title="Edit avatar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3.5 20.5 7 8 19.5 4 20l.5-4L17 3.5Z"/></svg></button>
         </div>
-        <div class="status-hero-name">Little Muse</div>
+        <div class="status-hero-name js-agent-name">Little Muse</div>
         <div class="status-hero-status"><span class="bolt-badge" id="status-bolt" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></span><span id="status-hero-status">Idle</span></div>
       </div>
       <div class="seg" id="status-tabs" role="tablist" aria-label="Status sections">
@@ -472,6 +470,9 @@
     </div>
     <div class="card ios-card">
       <h3 class="card-title">Appearance</h3>
+      <div class="ios-list">
+        <button class="ios-row" id="set-avatar-open"><span class="ios-label">Avatar</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+      </div>
       <div class="seg seg-sm" id="theme-seg" role="radiogroup" aria-label="Appearance">
         <button role="radio" data-theme="light" aria-checked="true">Light</button>
         <button role="radio" data-theme="dark" aria-checked="false">Dark</button>
@@ -487,6 +488,29 @@
     </div>
   </section>
 </main>
+  <!-- Avatar picker (pencil badge + Settings → Avatar) -->
+  <div id="avatar-picker" hidden role="dialog" aria-modal="true" aria-label="Choose avatar">
+    <div class="av-scrim" data-close-avatar></div>
+    <section class="av-card" aria-label="Avatar settings">
+      <div class="status-head">
+        <h2 style="margin:0;font-size:18px">Avatar</h2>
+        <button class="icon-btn status-circle-btn" id="av-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="av-char-grid" id="av-char-grid" role="radiogroup" aria-label="Character"></div>
+      <div class="small">Hood / accent color</div>
+      <div class="av-colors" id="av-colors" role="radiogroup" aria-label="Hood color"></div>
+      <div class="small">Preview</div>
+      <div class="av-preview" id="av-preview"></div>
+      <div class="row"><input type="text" id="av-name" placeholder="Name" aria-label="Avatar name"></div>
+      <div class="row">
+        <button class="secondary" id="av-upload-btn">Upload photo</button>
+        <input type="file" id="av-file" accept=".png,.jpg,.jpeg,.webp" hidden>
+        <button class="go" id="av-save">Save</button>
+      </div>
+      <div class="small" style="margin-top:8px">Photos: PNG/JPG/WebP, max 2 MB. They are downscaled to 256px and still animate.</div>
+    </section>
+  </div>
+<script src="/static/avatar.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

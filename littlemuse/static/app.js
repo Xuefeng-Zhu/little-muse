@@ -199,13 +199,20 @@ function activityMeta(kind, summary) {
 }
 let isStreaming = false;
 let statusTimer = null;
+let lastStatus = null;
 async function refreshAgentStatus(budget) {
   if (isStreaming) { setAgentStatus("Working…", true); return; }
   try {
     const b = budget || await api("/api/budget");
     if (b.readonly) { setAgentStatus("Read-only — budget spent", false); return; }
     const st = await api("/api/status");
+    lastStatus = st;
     setAgentStatus(st.text || "Idle", st.status === "running");
+    if (typeof setAvatarStreaming === "function") {
+      setAvatarStreaming(false);
+      if (st.background_running) setAvatarStreaming(true, "working");
+      if (typeof setAvatarApprovals === "function") setAvatarApprovals(st.approvals_waiting || 0);
+    }
   } catch (e) { /* keep previous status */ }
   updateInboxBadge();
 }
@@ -226,6 +233,7 @@ async function updateInboxBadge() {
     const badge = $("#inbox-badge");
     badge.hidden = n === 0;
     badge.textContent = String(n);
+    if (typeof setAvatarApprovals === "function") setAvatarApprovals(n);
   } catch (e) {}
 }
 $("#agent-header-btn").addEventListener("click", () => {
@@ -671,16 +679,11 @@ function showWelcome() {
   const w = document.createElement("div");
   w.className = "welcome";
   const av = document.createElement("span");
-  av.className = "welcome-avatar";
-  const avImg = document.createElement("img");
-  avImg.className = "avatar welcome-avatar-img";
-  avImg.src = "/static/avatar-96.png";
-  avImg.srcset = "/static/avatar-96.png 96w, /static/avatar-192.png 192w, /static/avatar-512.png 512w";
-  avImg.sizes = "96px";
-  avImg.alt = "Little Muse avatar";
-  av.appendChild(avImg);
+  av.className = "welcome-avatar js-avatar avatar-holder-lg";
+  av.innerHTML = '<span class="av-badge" hidden></span>';
   const h = document.createElement("h1");
-  h.textContent = "Hi, I'm Little Muse";
+  h.textContent = "Hi, I'm " + ((typeof profile !== "undefined" && profile.name) || "Little Muse");
+  if (typeof renderAvatars === "function") renderAvatars();
   const sub = document.createElement("p");
   sub.className = "welcome-sub";
   sub.textContent = "Your household sidekick — ask about Mia, daycare, meals, or anything at home.";
@@ -845,6 +848,7 @@ async function sendChat() {
   if (currentChat == null) { addMsg("Create a chat first.", "bot"); return; }
   input.value = ""; updateSendState(); btn.disabled = true;
   isStreaming = true; setAgentStatus("Working…", true);
+  if (typeof setAvatarStreaming === "function") setAvatarStreaming(true, "thinking");
   scrollChat();
   addMsg(message + (pendingImage ? " + image" : ""), "user");
   const workersDiv = document.createElement("div");
@@ -888,6 +892,7 @@ async function sendChat() {
         let evt;
         try { evt = JSON.parse(line.slice(5)); } catch (e) { continue; }
         if (evt.type === "thinking") {
+          if (typeof setAvatarStreaming === "function") setAvatarStreaming(true, "thinking");
           thinkingText += evt.text || "";
           thinkingEl.textContent = thinkingText;
           thinkingEl.style.display = thinkingText ? "block" : "none";
@@ -899,6 +904,7 @@ async function sendChat() {
           botMd.innerHTML = streamText ? md(streamText) : '<span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>';
           scrollChat();
         } else if (evt.type === "worker") {
+          if (typeof setAvatarStreaming === "function") setAvatarStreaming(true, "working");
           const chip = document.createElement("div");
           chip.className = "worker-chip";
           chip.textContent = "Worker " + evt.index + ": " + evt.status + (evt.task ? " — " + evt.task : "");
@@ -910,6 +916,7 @@ async function sendChat() {
           sawFinalDelta = true;
           botMd.textContent = evt.message;
         } else if (evt.type === "done" && evt.result) {
+          if (typeof triggerHappy === "function") triggerHappy();
           if (thinkingText) { thinkingEl.style.display = "none"; }
           const d = evt.result;
           const pct = d.cache_hit_pct != null ? d.cache_hit_pct : 0;
@@ -940,6 +947,7 @@ async function sendChat() {
     }
     btn.disabled = false;
     isStreaming = false;
+    if (typeof setAvatarStreaming === "function") setAvatarStreaming(false);
     if (thinkingEl.parentNode) thinkingEl.remove();
     setAgentStatus("Idle", false);
     updateSendState();
@@ -1085,7 +1093,7 @@ async function loadInbox() {
       });
       const ok = document.createElement("button");
       ok.className = "go"; ok.textContent = "Accept";
-      ok.addEventListener("click", async () => { await post("/api/approvals/" + a.id + "/approve"); loadInbox(); refreshHeader(); });
+      ok.addEventListener("click", async () => { await post("/api/approvals/" + a.id + "/approve"); if (typeof triggerHappy === "function") triggerHappy(); loadInbox(); refreshHeader(); });
       const no = document.createElement("button");
       no.className = "secondary"; no.textContent = "Decline";
       no.addEventListener("click", async () => { await post("/api/approvals/" + a.id + "/decline"); loadInbox(); });
