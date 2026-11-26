@@ -129,31 +129,34 @@ async function refreshHeader() {
 }
 
 /* ————— agent status line + status panel (real app state) ————— */
+const STATUS_SVGS = {
+  list: '<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.6M3 4v5h5M12 7v5l3 3"/></svg>',
+  finger: '<svg viewBox="0 0 24 24"><path d="M12 11a3 3 0 0 1 3 3c0 1.8-1.2 3-3 5-1.8-2-3-3.2-3-5a3 3 0 0 1 3-3Zm0 0c-1.2-1-2-2.2-2-3.6A2 2 0 0 1 12 4a2 2 0 0 1 2 3.4c0 1.4-.8 2.6-2 3.6Z"/><path d="M5 21c2.4-1 4-2.6 4.5-5M19 21c-2.4-1-4-2.6-4.5-5"/></svg>',
+  dot: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/></svg>',
+};
 let isStreaming = false;
 let statusTimer = null;
 async function refreshAgentStatus(budget) {
-  if (isStreaming) { setAgentStatus("⏳", "Working…"); return; }
+  if (isStreaming) { setAgentStatus("Thinking…", true); return; }
   try {
     const b = budget || await api("/api/budget");
-    if (b.readonly) { setAgentStatus("🔒", "Read-only — budget spent"); return; }
-    const tl = await api("/api/timeline");
-    const ev = (tl.events || [])[0];
-    const today = (tl.events || []).filter((e) => new Date(e.ts * 1000).toDateString() === new Date().toDateString()).length;
+    if (b.readonly) { setAgentStatus("Read-only — budget spent", false); return; }
     const sch = await api("/api/schedule");
     const active = (sch.items || []).filter((i) => i.status === "active").length;
     const appr = await api("/api/inbox");
     const pending = (appr.approvals || []).filter((a) => a.status === "pending").length;
-    let icon = "💤", text = "Idle";
-    if (pending > 0) { icon = "🛡️"; text = pending + " approval" + (pending === 1 ? "" : "s") + " waiting"; }
-    else if (active > 0) { icon = "⏰"; text = "Checking reminders…"; }
-    else if (ev) { icon = "✨"; text = ev.summary.slice(0, 60); }
-    setAgentStatus(icon, text);
+    if (pending > 0) setAgentStatus(pending + " approval" + (pending === 1 ? "" : "s") + " waiting", true);
+    else if (active > 0) setAgentStatus("Running " + active + " task" + (active === 1 ? "" : "s"), true);
+    else setAgentStatus("Idle", false);
   } catch (e) { /* keep previous status */ }
   updateInboxBadge();
 }
-function setAgentStatus(icon, text) {
-  $("#agent-status-icon").textContent = icon;
+function setAgentStatus(text, working) {
   $("#agent-status").textContent = text;
+  const dot = $("#agent-status-dot");
+  if (dot) dot.className = "status-dot" + (working ? " working" : "");
 }
 async function updateInboxBadge() {
   try {
@@ -184,39 +187,39 @@ async function loadStatusTab(name) {
   if (name === "activity") {
     const tl = await api("/api/timeline");
     rows = (tl.events || []).slice(0, 8).map((e) => ({
-      icon: "✦", title: e.kind[0].toUpperCase() + e.kind.slice(1), desc: e.summary, time: timeOf(e.ts),
+      icon: STATUS_SVGS.list, title: e.kind[0].toUpperCase() + e.kind.slice(1), desc: e.summary, time: timeOf(e.ts),
     }));
-    if (!rows.length) rows = [{icon: "✦", title: "Quiet so far", desc: "No activity today yet.", time: ""}];
   } else if (name === "approvals") {
     const d = await api("/api/inbox");
     rows = (d.approvals || []).map((a) => ({
-      icon: "🛡️", title: a.title || a.kind, desc: a.kind + " · " + a.status,
+      icon: STATUS_SVGS.shield, title: a.title || a.kind, desc: a.kind + " · " + a.status,
       time: "", action: a.status === "pending" ? {label: "Review", go: () => { $("#status-panel").hidden = true; showTab("inbox"); }} : null,
     }));
-    if (!rows.length) rows = [{icon: "🛡️", title: "Nothing here", desc: "No approvals yet.", time: ""}];
   } else if (name === "history") {
     const d = await api("/api/reminders");
     rows = (d.deliveries || []).slice(0, 8).map((x) => ({
-      icon: "🕘", title: x.title, desc: x.kind + (x.note ? " · " + x.note : "") + (x.late ? " · late" : ""),
+      icon: STATUS_SVGS.clock, title: x.title, desc: x.kind + (x.note ? " · " + x.note : "") + (x.late ? " · late" : ""),
       time: timeOf(x.ts),
     }));
-    if (!rows.length) rows = [{icon: "🕘", title: "No history", desc: "Deliveries will appear here.", time: ""}];
   } else if (name === "memory") {
     const files = await api("/api/memory/files");
     const list = (files.files || []).slice(0, 8);
-    rows = list.map((f) => ({icon: "🧠", title: f, desc: "Memory file", time: "", action: {label: "Open", go: () => { $("#status-panel").hidden = true; showTab("memory"); }}}));
-    if (!rows.length) rows = [{icon: "🧠", title: "No files", desc: "Memory is empty.", time: ""}];
+    rows = list.map((f) => ({icon: STATUS_SVGS.finger, title: f, desc: "Memory file", time: "", action: {label: "Open", go: () => { $("#status-panel").hidden = true; showTab("memory"); }}}));
   }
   box.innerHTML = "";
+  if (!rows.length) {
+    box.innerHTML = '<div class="empty-state">' + STATUS_SVGS.list.replace("<svg", '<svg aria-hidden="true"') + "<p>Nothing running right now</p></div>";
+    return;
+  }
   rows.forEach((r, idx) => {
     const div = document.createElement("div");
-    div.className = "activity-row" + (idx === 0 && (name === "activity" || name === "history") ? " running" : "");
-    let html = '<span class="activity-icon" aria-hidden="true">' + esc(r.icon) + '</span>'
+    const isRunning = isStreaming && idx === 0 && (name === "activity" || name === "history");
+    div.className = "activity-row" + (isRunning ? " running" : "");
+    div.innerHTML = '<span class="activity-icon" aria-hidden="true">' + r.icon + '</span>'
       + '<span class="activity-text"><span class="activity-title">' + esc(r.title) + '</span>'
-      + '<span class="activity-desc" style="display:block">' + esc(r.desc) + '</span>'
-      + (r.time ? '<span class="activity-time" style="display:block">' + esc(r.time) + "</span>" : "") + "</span>";
-    div.innerHTML = html;
-    if (idx === 0 && (name === "activity")) {
+      + '<span class="activity-desc">' + esc(r.desc) + '</span>'
+      + (r.time ? '<span class="activity-time">' + esc(r.time) + "</span>" : "") + "</span>";
+    if (isRunning) {
       const stop = document.createElement("button");
       stop.className = "stop-btn";
       stop.innerHTML = "<span></span><small>Stop</small>";
@@ -292,7 +295,8 @@ async function loadFeed() {
     const actions = document.createElement("div");
     actions.className = "feed-card-actions";
     const up = document.createElement("button"); up.className = "vote-btn";
-    up.textContent = "👍"; up.setAttribute("aria-pressed", String(feedVotes[key] === "up"));
+    up.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v12H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1h3Zm0 0 4-7c1.5 0 2.5 1.2 2.3 2.7L12.6 9H19a2 2 0 0 1 2 2.4l-1 7.5A2 2 0 0 1 18 21H7"/></svg><span>Helpful</span>';
+    up.setAttribute("aria-pressed", String(feedVotes[key] === "up"));
     up.setAttribute("aria-label", "Mark helpful");
     up.addEventListener("click", () => {
       feedVotes[key] = feedVotes[key] === "up" ? null : "up"; storeKey("lm-feed-votes", feedVotes);
@@ -300,7 +304,8 @@ async function loadFeed() {
       if (feedVotes[key] === "up") { down.setAttribute("aria-pressed", "false"); }
     });
     const down = document.createElement("button"); down.className = "vote-btn";
-    down.textContent = "👎"; down.setAttribute("aria-pressed", String(feedVotes[key] === "down"));
+    down.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 14V2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-3Zm0 0-4 7c-1.5 0-2.5-1.2-2.3-2.7l.7-3.3H5a2 2 0 0 1-2-2.4l1-7.5A2 2 0 0 1 6 3h11"/></svg><span>Not helpful</span>';
+    down.setAttribute("aria-pressed", String(feedVotes[key] === "down"));
     down.setAttribute("aria-label", "Mark not helpful");
     down.addEventListener("click", () => {
       feedVotes[key] = feedVotes[key] === "down" ? null : "down"; storeKey("lm-feed-votes", feedVotes);
@@ -308,15 +313,13 @@ async function loadFeed() {
       if (feedVotes[key] === "down") { up.setAttribute("aria-pressed", "false"); }
     });
     const disc = document.createElement("button");
-    disc.className = "secondary"; disc.textContent = "Discuss";
+    disc.className = "vote-btn";
+    disc.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.8-.3-4-1L3 20l1-5.5A8.5 8.5 0 1 1 21 11.5Z"/></svg><span>Discuss</span>';
     disc.addEventListener("click", () => {
       showTab("chat");
       $("#chat-input").value = "About this feed item — " + f.title + ": ";
       $("#chat-input").focus();
     });
-    const go = document.createElement("button");
-    go.className = "secondary"; go.textContent = "Open in chat";
-    go.addEventListener("click", () => { disc.click(); });
     actions.append(up, down, disc);
     card.append(head, body, actions);
     box.appendChild(card);
@@ -368,6 +371,7 @@ $$("[data-idea-tile]").forEach((t) => t.addEventListener("click", () => {
   $("#idea-title").focus();
 }));
 let goalsExpanded = false;
+let expandedGoalId = null;
 async function loadGoals() {
   const d = await api("/api/goals");
   const box = $("#goal-list"); box.innerHTML = "";
@@ -438,26 +442,42 @@ function goalRow(g) {
     loadGoals();
   });
   row.append(check, main, kebab);
-  wrap.appendChild(row);
-  (g.milestones || []).forEach((m) => {
-    const ms = document.createElement("div");
-    ms.className = "milestone-row";
-    ms.innerHTML = esc(m.title) + " ";
-    const b = document.createElement("button");
-    b.className = "secondary"; b.textContent = m.done ? "Reopen" : "Done";
-    b.addEventListener("click", async () => {
-      if (m.done) await post("/api/goals/" + g.id + "/milestones/" + m.id + "/reopen");
-      else await post("/api/goals/" + g.id + "/milestones/" + m.id + "/done");
-      loadGoals();
-    });
-    ms.appendChild(b); wrap.appendChild(ms);
+  row.addEventListener("click", (e) => {
+    if (e.target.closest(".goal-check") || e.target.closest(".kebab") || e.target.closest(".milestone-list") || e.target.closest("input")) return;
+    expandedGoalId = expandedGoalId === g.id ? null : g.id;
+    loadGoals();
   });
-  const addRow = document.createElement("div"); addRow.className = "row";
-  const inp = document.createElement("input"); inp.type = "text"; inp.placeholder = "Milestone…";
-  inp.setAttribute("aria-label", "New milestone for " + g.title);
-  const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Add";
-  btn.addEventListener("click", async () => { if (!inp.value.trim()) return; await post("/api/goals/" + g.id + "/milestones", {title: inp.value.trim()}); loadGoals(); });
-  addRow.append(inp, btn); wrap.appendChild(addRow);
+  wrap.appendChild(row);
+  if (expandedGoalId === g.id) {
+    const list = document.createElement("div");
+    list.className = "milestone-list";
+    (g.milestones || []).forEach((m) => {
+      const item = document.createElement("div");
+      item.className = "milestone-item" + (m.done ? " done" : "");
+      const cb = document.createElement("button");
+      cb.className = "milestone-check";
+      cb.setAttribute("role", "checkbox");
+      cb.setAttribute("aria-checked", String(!!m.done));
+      cb.setAttribute("aria-label", (m.done ? "Reopen " : "Complete ") + m.title);
+      cb.textContent = m.done ? "✓" : "";
+      cb.addEventListener("click", async () => {
+        if (m.done) await post("/api/goals/" + g.id + "/milestones/" + m.id + "/reopen");
+        else await post("/api/goals/" + g.id + "/milestones/" + m.id + "/done");
+        loadGoals();
+      });
+      const lab = document.createElement("span");
+      lab.className = "milestone-label";
+      lab.textContent = m.title;
+      item.append(cb, lab); list.appendChild(item);
+    });
+    const addRow = document.createElement("div"); addRow.className = "row";
+    const inp = document.createElement("input"); inp.type = "text"; inp.placeholder = "Milestone…";
+    inp.setAttribute("aria-label", "New milestone for " + g.title);
+    const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Add";
+    btn.addEventListener("click", async () => { if (!inp.value.trim()) return; await post("/api/goals/" + g.id + "/milestones", {title: inp.value.trim()}); loadGoals(); });
+    addRow.append(inp, btn); list.appendChild(addRow);
+    wrap.appendChild(list);
+  }
   return wrap;
 }
 $("#goal-add").addEventListener("click", async () => {
@@ -469,14 +489,28 @@ $("#goal-add").addEventListener("click", async () => {
 
 /* ————— chats ————— */
 let currentChat = null;
+let chatMenuEl = null;
 async function loadChats() {
   const data = await api("/api/chats");
   const ul = $("#chat-list"); ul.innerHTML = "";
   (data.chats || []).forEach((c) => {
     const li = document.createElement("li");
-    li.textContent = c.name + (c.is_main ? " (main)" : "");
+    li.tabIndex = 0;
+    li.setAttribute("role", "button");
+    li.setAttribute("aria-label", "Open chat " + c.name);
+    const name = document.createElement("span");
+    name.className = "chat-name";
+    name.textContent = c.name + (c.is_main ? " (main)" : "");
+    const keb = document.createElement("button");
+    keb.className = "chat-kebab";
+    keb.setAttribute("aria-label", "Chat options for " + c.name);
+    keb.setAttribute("aria-haspopup", "menu");
+    keb.textContent = "…";
+    li.append(name, keb);
     if (c.id === currentChat) li.className = "active";
-    li.addEventListener("click", () => { currentChat = c.id; loadChats(); loadChatMessages(); });
+    li.addEventListener("click", (e) => { if (e.target === keb) return; currentChat = c.id; loadChats(); loadChatMessages(); });
+    li.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === li) { currentChat = c.id; loadChats(); loadChatMessages(); } });
+    keb.addEventListener("click", (e) => { e.stopPropagation(); openChatMenu(keb, c); });
     ul.appendChild(li);
   });
   if (currentChat == null && data.chats && data.chats.length) {
@@ -501,24 +535,48 @@ async function loadChatMessages() {
     addMsg("Hi, I'm Little Muse. Ask me about the household — or try \"remember I like oat milk\".", "bot");
   }
 }
+function closeChatMenu() { if (chatMenuEl) { chatMenuEl.remove(); chatMenuEl = null; } }
+function openChatMenu(anchor, c) {
+  closeChatMenu();
+  chatMenuEl = document.createElement("div");
+  chatMenuEl.className = "chat-menu";
+  chatMenuEl.setAttribute("role", "menu");
+  const ren = document.createElement("button"); ren.textContent = "Rename";
+  ren.addEventListener("click", async () => {
+    closeChatMenu();
+    const name = prompt("New name for this chat:");
+    if (!name || !name.trim()) return;
+    await post("/api/chats/" + c.id + "/rename", {name: name.trim()});
+    loadChats();
+  });
+  const arc = document.createElement("button"); arc.textContent = "Archive";
+  arc.addEventListener("click", async () => {
+    closeChatMenu();
+    await post("/api/chats/" + c.id + "/archive");
+    if (currentChat === c.id) { currentChat = null; $("#chat-log").innerHTML = ""; }
+    loadChats();
+  });
+  chatMenuEl.append(ren, arc);
+  document.body.appendChild(chatMenuEl);
+  const r = anchor.getBoundingClientRect();
+  chatMenuEl.style.top = (r.bottom + 4) + "px";
+  chatMenuEl.style.left = Math.min(r.left, window.innerWidth - 180) + "px";
+}
+document.addEventListener("click", (e) => { if (chatMenuEl && !chatMenuEl.contains(e.target)) closeChatMenu(); });
+$("#chat-add-toggle").addEventListener("click", () => {
+  const row = $("#chat-create");
+  row.hidden = !row.hidden;
+  $("#chat-add-toggle").setAttribute("aria-expanded", String(!row.hidden));
+  if (!row.hidden) $("#chat-new-name").focus();
+});
+$("#chat-new-name").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#chat-add").click(); });
 $("#chat-add").addEventListener("click", async () => {
   const name = $("#chat-new-name").value.trim() || "Untitled chat";
   const c = await post("/api/chats", {name});
   currentChat = c.id; $("#chat-new-name").value = "";
+  $("#chat-create").hidden = true;
+  $("#chat-add-toggle").setAttribute("aria-expanded", "false");
   loadChats(); loadChatMessages();
-});
-$("#chat-rename").addEventListener("click", async () => {
-  if (currentChat == null) return;
-  const name = prompt("New name for this chat:");
-  if (!name || !name.trim()) return;
-  await post("/api/chats/" + currentChat + "/rename", {name: name.trim()});
-  loadChats();
-});
-$("#chat-archive").addEventListener("click", async () => {
-  if (currentChat == null) return;
-  await post("/api/chats/" + currentChat + "/archive");
-  currentChat = null; $("#chat-log").innerHTML = "";
-  loadChats();
 });
 function addMsg(text, who, receipt) {
   const log = $("#chat-log");
@@ -538,20 +596,25 @@ function addMsg(text, who, receipt) {
   } else {
     div.textContent = text;
   }
+  log.appendChild(div);
   if (receipt) {
     const r = document.createElement("div");
     r.className = "receipt";
     r.textContent = receipt;
-    div.appendChild(r);
+    log.appendChild(r);
   }
-  log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
+  scrollChat();
   return div;
+}
+function scrollChat() {
+  const sc = $(".chat-scroll");
+  if (sc) sc.scrollTop = sc.scrollHeight;
+  const log = $("#chat-log");
+  if (log) log.scrollTop = log.scrollHeight;
 }
 let pendingImage = null;
 function openImagePicker() { $("#chat-image").click(); }
 $("#chat-attach").addEventListener("click", openImagePicker);
-$("#chat-image-btn").addEventListener("click", openImagePicker);
 $("#chat-image").addEventListener("change", (e) => {
   const f = e.target.files[0];
   if (!f) return;
@@ -559,14 +622,17 @@ $("#chat-image").addEventListener("change", (e) => {
   reader.onload = () => {
     pendingImage = reader.result;
     $("#chat-image-note").textContent = "Attached: " + f.name + " (will be downscaled before sending).";
+    $("#composer-note-wrap").hidden = false;
   };
   reader.readAsDataURL(f);
 });
 /* Voice dictation: browser Web Speech API (free, no server cost). */
 let recognition = null;
+const MIC_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+function setMicIdle(btn) { btn.innerHTML = MIC_SVG; btn.style.color = ""; }
 $("#chat-mic").addEventListener("click", () => {
   const btn = $("#chat-mic");
-  if (recognition) { recognition.stop(); recognition = null; btn.textContent = "🎤"; return; }
+  if (recognition) { recognition.stop(); recognition = null; setMicIdle(btn); return; }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { alert("Voice dictation is not supported in this browser — type instead."); return; }
   recognition = new SR();
@@ -576,8 +642,8 @@ $("#chat-mic").addEventListener("click", () => {
   recognition.onresult = (event) => {
     $("#chat-input").value = event.results[0][0].transcript;
   };
-  recognition.onend = () => { recognition = null; btn.textContent = "🎤"; };
-  btn.textContent = "🛑";
+  recognition.onend = () => { recognition = null; setMicIdle(btn); };
+  btn.innerHTML = MIC_SVG; btn.style.color = "var(--red)";
   recognition.start();
 });
 async function sendChat() {
@@ -587,7 +653,9 @@ async function sendChat() {
   if (currentChat == null) { await loadChats(); }
   if (currentChat == null) { addMsg("Create a chat first.", "bot"); return; }
   input.value = ""; btn.disabled = true;
-  isStreaming = true; setAgentStatus("⏳", "Working…");
+  isStreaming = true; setAgentStatus("Thinking…", true);
+  $("#typing-indicator").hidden = false;
+  scrollChat();
   addMsg(message + (pendingImage ? " + image" : ""), "user");
   const workersDiv = document.createElement("div");
   $("#chat-log").appendChild(workersDiv);
@@ -597,6 +665,7 @@ async function sendChat() {
   const image = pendingImage;
   pendingImage = null;
   $("#chat-image-note").textContent = "";
+  $("#composer-note-wrap").hidden = true;
   try {
     const res = await fetch("/api/chats/" + currentChat + "/stream", {
       method: "POST", headers: {"Content-Type": "application/json"},
@@ -614,12 +683,13 @@ async function sendChat() {
         const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
         if (!line.startsWith("data:")) continue;
         const evt = JSON.parse(line.slice(5));
-        if (evt.type === "delta") { streamText += evt.text; botMd.innerHTML = md(streamText || "..."); }
+        if (evt.type === "delta") { streamText += evt.text; botMd.innerHTML = md(streamText || "..."); $("#typing-indicator").hidden = !!streamText; scrollChat(); }
         if (evt.type === "worker") {
           const chip = document.createElement("div");
           chip.className = "worker-chip";
-          chip.textContent = "⛏ worker " + evt.index + ": " + evt.status + (evt.task ? " — " + evt.task : "");
+          chip.textContent = "Worker " + evt.index + ": " + evt.status + (evt.task ? " — " + evt.task : "");
           workersDiv.appendChild(chip);
+          scrollChat();
         }
         if (evt.type === "error") { streamText = evt.message; botMd.textContent = evt.message; }
         if (evt.type === "done" && evt.result) {
@@ -629,13 +699,15 @@ async function sendChat() {
             + (u.input_tokens != null ? (u.input_tokens + " in / " + u.output_tokens + " out") : "")
             + " · mode " + d.mode;
           let r = document.createElement("div"); r.className = "receipt"; r.textContent = receipt;
-          botDiv.appendChild(r);
+          $("#chat-log").appendChild(r);
+          scrollChat();
         }
       }
     }
   } catch (e) { botMd.textContent = "Network error: " + e; }
   btn.disabled = false;
   isStreaming = false;
+  $("#typing-indicator").hidden = true;
   refreshHeader();
 }
 $("#chat-send").addEventListener("click", sendChat);
@@ -981,7 +1053,8 @@ async function loadSettingsTab() {
     row.className = "ios-row";
     row.innerHTML = '<span class="ios-label"><strong>' + esc(c.name) + "</strong>"
       + '<span class="ios-sub">key from ' + esc(c.key_env) + " · " + (c.key_present ? "key present" : "no key") + "</span></span>"
-      + (c.enabled ? '<span class="pill pill-on">on</span>' : '<span class="pill">off</span>');
+      + (c.enabled ? '<span class="pill pill-on">on</span>' : '<span class="pill">off</span>')
+      + '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
     box.appendChild(row);
   });
   if (!(d.connectors || []).length) box.innerHTML = '<div class="empty">No connectors configured.</div>';
