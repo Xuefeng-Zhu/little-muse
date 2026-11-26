@@ -2,37 +2,46 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Little Muse</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <a class="skip" href="#chat-input">Skip to chat</a>
-<button id="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">☰</button>
+<button id="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 <div id="drawer-scrim" hidden></div>
 
 <aside id="sidebar" aria-label="Main navigation">
+  <div class="brand">
+    <svg class="avatar avatar-sm" viewBox="0 0 100 100" role="img" aria-label="Little Muse avatar"><circle cx="50" cy="50" r="50" fill="#FDE9D5"/><circle cx="50" cy="56" r="28" fill="#FFE3C4"/><circle cx="32" cy="38" r="10" fill="#6B4423"/><circle cx="42" cy="30" r="11" fill="#6B4423"/><circle cx="56" cy="30" r="11" fill="#6B4423"/><circle cx="68" cy="38" r="10" fill="#6B4423"/><circle cx="28" cy="48" r="8" fill="#6B4423"/><circle cx="72" cy="48" r="8" fill="#6B4423"/><circle cx="42" cy="56" r="4.5" fill="#2B1A0E"/><circle cx="58" cy="56" r="4.5" fill="#2B1A0E"/><circle cx="43.5" cy="54.5" r="1.6" fill="#fff"/><circle cx="59.5" cy="54.5" r="1.6" fill="#fff"/><ellipse cx="38" cy="63" rx="5" ry="3" fill="#FF9AA2" opacity=".7"/><ellipse cx="62" cy="63" rx="5" ry="3" fill="#FF9AA2" opacity=".7"/><path d="M45 65q5 5 10 0" stroke="#2B1A0E" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M38 82q12 8 24 0l-2 8H40Z" fill="#E05D44"/><path d="M38 84h24" stroke="#C4462F" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <span class="brand-name">Little Muse</span>
+  </div>
   <nav role="tablist" aria-label="Sections" id="main-nav">
+    <button role="tab" data-tab="home" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10.5 9-8 9 8V21a1 1 0 0 1-1 1h-4.5v-6h-7v6H4a1 1 0 0 1-1-1Z"/></svg></span>
+      <span class="nav-label">Home</span>
+    </button>
     <button role="tab" data-tab="chat" aria-selected="false" class="nav-item">
-      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5Z"/></svg></span>
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.8-.3-4-1L3 20l1-5.5A8.5 8.5 0 1 1 21 11.5Z"/></svg></span>
       <span class="nav-label">Chat</span>
     </button>
     <button role="tab" data-tab="feed" aria-selected="false" class="nav-item">
-      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg></span>
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
       <span class="nav-label">Feed</span>
     </button>
     <button role="tab" data-tab="ideas" aria-selected="false" class="nav-item">
-      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M8 14c-.9-.7-1.5-1.8-1.5-3A5.5 5.5 0 0 1 12 5.5a5.5 5.5 0 0 1 5.5 5.5c0 1.2-.6 2.3-1.5 3L15 16H9l-1 2Z"/></svg></span>
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M8.5 14a5.5 5.5 0 0 1 7 0l.5 4H8l.5-4ZM12 2.5a5.5 5.5 0 0 1 5.5 5.5c0 2-1.3 3.4-2.5 4.5H9C7.7 11.4 6.5 10 6.5 8A5.5 5.5 0 0 1 12 2.5Z"/></svg></span>
       <span class="nav-label">Ideas</span>
     </button>
     <button role="tab" data-tab="goals" aria-selected="false" class="nav-item">
-      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg></span>
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg></span>
       <span class="nav-label">Goals</span>
     </button>
     <button role="tab" data-tab="library" aria-selected="false" class="nav-item">
       <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19.5V6a2 2 0 0 1 2-2h13v13H6a2 2 0 0 0-2 2Zm0 0A2 2 0 0 0 6 21h13v-4"/></svg></span>
       <span class="nav-label">Library</span>
     </button>
+    <div class="nav-divider" aria-hidden="true"></div>
     <button role="tab" data-tab="timeline" aria-selected="false" class="nav-item">
       <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span>
       <span class="nav-label">Timeline</span>
@@ -46,20 +55,12 @@
       <span class="nav-label">Inbox</span><span class="nav-badge" id="inbox-badge" hidden></span>
     </button>
     <button role="tab" data-tab="memory" aria-selected="false" class="nav-item">
-      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 11a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0a3 3 0 0 1 3 3c0 2-1 3-3 5-2-2-3-3-3-5a3 3 0 0 1 3-3Zm0 6v4"/></svg></span>
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.5 3a3 3 0 0 1 5 0 3.5 3.5 0 0 1 2.5 3.2A3.5 3.5 0 0 1 19 9c0 1-.5 2-1.2 2.7A3.8 3.8 0 0 1 19.5 14 3.5 3.5 0 0 1 15 17.3 3.8 3.8 0 0 1 15 20.5a3.5 3.5 0 0 1-5 .3 3 3 0 0 1-4.5-2.5 3.5 3.5 0 0 1-2.2-3.2A3.8 3.8 0 0 1 2.5 12 3.5 3.5 0 0 1 5.5 8.7 3.8 3.8 0 0 1 5 6.2 3.5 3.5 0 0 1 9.5 3Z"/></svg></span>
       <span class="nav-label">Memory</span>
     </button>
     <button role="tab" data-tab="skills" aria-selected="false" class="nav-item">
-      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg></span>
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z"/></svg></span>
       <span class="nav-label">Skills</span>
-    </button>
-    <button role="tab" data-tab="home" aria-selected="false" class="nav-item">
-      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10.5 9-8 9 8V21l-7-1v-5H10v5l-7 1Z"/></svg></span>
-      <span class="nav-label">Home</span>
-    </button>
-    <button role="tab" data-tab="budget" aria-selected="false" class="nav-item">
-      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12.5h5"/></svg></span>
-      <span class="nav-label">Budget</span>
     </button>
     <button role="tab" data-tab="settings" aria-selected="false" class="nav-item settings-item">
       <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.06-.4.1-.8.1-1.2Z"/></svg></span>
@@ -68,15 +69,14 @@
   </nav>
 
   <section class="side-chats" aria-label="Chats">
-    <h2>Chats</h2>
-    <ul class="chatlist" id="chat-list"></ul>
-    <div class="row compact">
-      <input type="text" id="chat-new-name" placeholder="New chat…" aria-label="New chat name">
-      <button class="go" id="chat-add" title="New chat">＋</button>
+    <div class="side-chats-head">
+      <h2>Chats</h2>
+      <button class="icon-btn icon-btn-sm" id="chat-add-toggle" title="New chat" aria-label="New chat" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     </div>
-    <div class="row compact">
-      <button class="secondary" id="chat-rename">Rename</button>
-      <button class="secondary" id="chat-archive">Archive</button>
+    <ul class="chatlist" id="chat-list"></ul>
+    <div class="chat-create" id="chat-create" hidden>
+      <input type="text" id="chat-new-name" placeholder="New chat name…" aria-label="New chat name">
+      <button class="go go-sm" id="chat-add">Create</button>
     </div>
   </section>
 
@@ -90,29 +90,13 @@
   <header id="agent-header">
     <button id="agent-header-btn" aria-haspopup="dialog" aria-label="Open status panel">
       <span class="avatar-wrap">
-        <svg class="avatar" viewBox="0 0 100 100" role="img" aria-label="Little Muse avatar">
-          <circle cx="50" cy="50" r="50" fill="#F0D9B5"/>
-          <circle cx="50" cy="46" r="20" fill="#E8B98A"/>
-          <path d="M30 46a20 20 0 0 1 40 0c0 6-3 5-5 0-4-10-26-10-30 0-2 5-5 6-5 0Z" fill="#3B2A1D"/>
-          <circle cx="32" cy="38" r="7" fill="#3B2A1D"/><circle cx="42" cy="30" r="8" fill="#3B2A1D"/>
-          <circle cx="56" cy="28" r="8" fill="#3B2A1D"/><circle cx="68" cy="38" r="7" fill="#3B2A1D"/>
-          <circle cx="43" cy="46" r="2" fill="#1A1A1A"/><circle cx="57" cy="46" r="2" fill="#1A1A1A"/>
-          <path d="M46 52q4 3 8 0" stroke="#8A5A2B" stroke-width="2" fill="none" stroke-linecap="round"/>
-          <rect x="38" y="60" width="24" height="8" rx="3" fill="#4A90D9"/>
-          <rect x="36" y="66" width="28" height="4" rx="2" fill="#2E5F8A"/>
-          <rect x="30" y="80" width="40" height="14" rx="3" fill="#39424E"/>
-          <rect x="34" y="83" width="32" height="8" rx="2" fill="#7FB8E8"/>
-        </svg>
-        <span class="edit-badge" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M17 3l4 4L8 20l-5 1 1-5L17 3Z"/></svg>
-        </span>
+        <svg class="avatar" viewBox="0 0 100 100" role="img" aria-label="Little Muse avatar"><circle cx="50" cy="50" r="50" fill="#FDE9D5"/><circle cx="50" cy="56" r="28" fill="#FFE3C4"/><circle cx="32" cy="38" r="10" fill="#6B4423"/><circle cx="42" cy="30" r="11" fill="#6B4423"/><circle cx="56" cy="30" r="11" fill="#6B4423"/><circle cx="68" cy="38" r="10" fill="#6B4423"/><circle cx="28" cy="48" r="8" fill="#6B4423"/><circle cx="72" cy="48" r="8" fill="#6B4423"/><circle cx="42" cy="56" r="4.5" fill="#2B1A0E"/><circle cx="58" cy="56" r="4.5" fill="#2B1A0E"/><circle cx="43.5" cy="54.5" r="1.6" fill="#fff"/><circle cx="59.5" cy="54.5" r="1.6" fill="#fff"/><ellipse cx="38" cy="63" rx="5" ry="3" fill="#FF9AA2" opacity=".7"/><ellipse cx="62" cy="63" rx="5" ry="3" fill="#FF9AA2" opacity=".7"/><path d="M45 65q5 5 10 0" stroke="#2B1A0E" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M38 82q12 8 24 0l-2 8H40Z" fill="#E05D44"/><path d="M38 84h24" stroke="#C4462F" stroke-width="1.5" stroke-linecap="round"/></svg>
       </span>
       <span class="agent-text">
         <span class="agent-name">Little Muse</span>
-        <span class="agent-status"><span id="agent-status-icon" aria-hidden="true">⏳</span> <span id="agent-status">Idle</span></span>
+        <span class="agent-status"><span class="status-dot" id="agent-status-dot" aria-hidden="true"></span><span id="agent-status">Idle</span></span>
       </span>
     </button>
-    <div class="header-tags" aria-hidden="true"></div>
   </header>
 
   <div id="banner" role="status"></div>
@@ -122,22 +106,23 @@
   <div id="status-panel" hidden role="dialog" aria-modal="true" aria-label="Status">
     <div class="status-scrim" data-close-status></div>
     <section class="status-card" aria-label="Agent status">
+      <div class="drag-handle" aria-hidden="true"></div>
       <div class="status-head">
         <h2 class="tab-title">Little Muse</h2>
-        <button class="icon-btn" id="status-close" aria-label="Close status">✕</button>
+        <button class="icon-btn" id="status-close" aria-label="Close status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
       <div class="seg" id="status-tabs" role="tablist" aria-label="Status sections">
         <button role="tab" data-stab="activity" aria-selected="true" aria-label="Activity">
-          <svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>Activity</span>
+          <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span>Activity</span>
         </button>
         <button role="tab" data-stab="approvals" aria-selected="false" aria-label="Approvals">
-          <svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span>Approvals</span>
+          <svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span>Approvals</span>
         </button>
         <button role="tab" data-stab="history" aria-selected="false" aria-label="History">
           <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.6M3 4v5h5M12 7v5l3 3"/></svg><span>History</span>
         </button>
         <button role="tab" data-stab="memory" aria-selected="false" aria-label="Memory">
-          <svg viewBox="0 0 24 24"><path d="M12 11a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 0a2 2 0 0 1 2 2c0 1.5-1 2.5-2 4-1-1.5-2-2.5-2-4a2 2 0 0 1 2-2Zm0 5v3"/></svg><span>Memory</span>
+          <svg viewBox="0 0 24 24"><path d="M12 11a3 3 0 0 1 3 3c0 1.8-1.2 3-3 5-1.8-2-3-3.2-3-5a3 3 0 0 1 3-3Zm0 0c-1.2-1-2-2.2-2-3.6A2 2 0 0 1 12 4a2 2 0 0 1 2 3.4c0 1.4-.8 2.6-2 3.6Z"/><path d="M5 21c2.4-1 4-2.6 4.5-5M19 21c-2.4-1-4-2.6-4.5-5"/></svg><span>Memory</span>
         </button>
       </div>
       <h3 id="status-day-title">Today</h3>
@@ -147,21 +132,23 @@
   </div>
 
   <!-- CHAT -->
-  <section class="tab active" id="tab-chat" role="tabpanel" aria-labelledby="">
-    <h2 class="tab-title">Chat</h2>
-    <div id="chat-log" aria-live="polite"></div>
-    <div class="chat-composer">
-      <button class="icon-btn attach-btn" id="chat-attach" title="Attach an image (auto-downscaled)" aria-label="Attach image">＋</button>
-      <div class="composer-field">
-        <input type="text" id="chat-input" placeholder="Message Little Muse…" aria-label="Chat message">
-        <button class="icon-btn mic-btn" id="chat-mic" title="Voice dictation (browser speech — free)" aria-label="Voice dictation">🎤</button>
+  <section class="tab active" id="tab-chat" role="tabpanel" aria-label="Chat">
+    <div class="chat-wrap">
+      <div class="chat-scroll">
+        <div id="chat-log" aria-live="polite"></div>
+        <div id="typing-indicator" class="typing" hidden aria-hidden="true"><span></span><span></span><span></span></div>
       </div>
-      <button class="send-btn" id="chat-send" aria-label="Send message">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
-      </button>
-      <input type="file" id="chat-image" accept="image/*" hidden>
+      <footer class="chat-footer">
+        <div class="composer-note" id="composer-note-wrap" hidden><span id="chat-image-note"></span></div>
+        <div class="chat-composer" role="form" aria-label="Message composer">
+          <button class="icon-btn composer-btn" id="chat-attach" title="Attach an image (auto-downscaled)" aria-label="Attach image"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <input type="text" id="chat-input" placeholder="Message Little Muse…" aria-label="Chat message" autocomplete="off" enterkeyhint="send">
+          <button class="icon-btn composer-btn" id="chat-mic" title="Voice dictation (browser speech — free)" aria-label="Voice dictation"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+          <button class="send-btn" id="chat-send" aria-label="Send message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg></button>
+          <input type="file" id="chat-image" accept="image/*" hidden>
+        </div>
+      </footer>
     </div>
-    <div class="small composer-note"><span id="chat-image-note"></span> <button class="link-btn" id="chat-image-btn">📎 Image</button></div>
   </section>
 
   <!-- HOME -->
@@ -201,6 +188,7 @@
   <!-- IDEAS -->
   <section class="tab" id="tab-ideas" role="tabpanel">
     <h2 class="tab-title">Ideas</h2>
+    <h3 class="section-label">You can…</h3>
     <div class="ideas-suggest" role="list" aria-label="Suggested starters">
       <div class="idea-hero" role="listitem">
         <span class="idea-emoji" aria-hidden="true">🎂</span>
@@ -438,7 +426,7 @@
   <!-- SETTINGS -->
   <section class="tab" id="tab-settings" role="tabpanel">
     <h2 class="tab-title">Settings</h2>
-    <div class="card settings-hero">
+    <div class="card settings-hero budget-card">
       <h3 class="card-title">Budget</h3>
       <div id="set-budget">Loading…</div>
       <div class="small">Full breakdown in the <a href="#" data-go="budget">Budget</a> tab. At 80% spent the app goes terse; at 100% it is read-only.</div>
@@ -448,25 +436,23 @@
       <div class="small">All optional and off by default. Key presence is shown as yes/no — key values are never displayed.</div>
       <div id="conn-list" class="ios-list"></div>
     </div>
-    <div class="card">
+    <div class="card ios-card">
       <h3 class="card-title">Budget details</h3>
       <div id="set-budget-detail" class="ios-list small">Open the Budget tab for per-feature and per-bucket spend.</div>
     </div>
-    <div class="card">
+    <div class="card ios-card">
       <h3 class="card-title">Data controls</h3>
       <div class="small">Snapshots protect your data. Take one before big changes, or undo the last one.</div>
-      <div class="actions">
-        <button class="go" id="set-checkpoint">Snapshot data</button>
-        <button class="secondary" id="set-undo">Undo last change</button>
-        <span class="small" id="set-tl-status"></span>
+      <div class="ios-list">
+        <button class="ios-row" id="set-checkpoint"><span class="ios-label">Snapshot data</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button class="ios-row" id="set-undo"><span class="ios-label">Undo last change</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button class="ios-row" id="set-consol"><span class="ios-label">Run consolidation now</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
       </div>
-      <div class="actions">
-        <button class="secondary" id="set-consol">Run consolidation now</button>
-        <span class="small" id="set-consol-msg"></span>
-      </div>
+      <div class="small" id="set-tl-status"></div>
+      <div class="small" id="set-consol-msg"></div>
       <div class="small">Consolidation reads today’s daily note and proposes merge / update / forget edits as approval cards — nothing changes without your OK.</div>
     </div>
-    <div class="card">
+    <div class="card ios-card">
       <h3 class="card-title">Appearance</h3>
       <div class="seg seg-sm" id="theme-seg" role="radiogroup" aria-label="Appearance">
         <button role="radio" data-theme="light" aria-checked="true">Light</button>
@@ -475,18 +461,16 @@
       </div>
       <div class="small">Follows your system by default. Dark mode uses #000 / #1C1C1E surfaces.</div>
     </div>
-    <div class="card">
+    <div class="card ios-card">
       <h3 class="card-title">Feed search</h3>
       <div class="small">Enable with <code>LITTLEMUSE_WEB_SEARCH=true</code> (Ember web search, $0.25 total / 4 queries a day) or set <code>EXA_API_KEY</code> to use Exa as the source. Otherwise the feed is local and free.</div>
     </div>
-    <div class="card">
+    <div class="card ios-card">
       <h3 class="card-title">Voice</h3>
-      <div class="small">Dictation uses your browser’s free Web Speech API (🎤 in Chat). The optional Vocal Bridge adapter (VOCAL_BRIDGE_API_KEY) is off unless configured.</div>
+      <div class="small">Dictation uses your browser’s free Web Speech API (microphone in Chat). The optional Vocal Bridge adapter (VOCAL_BRIDGE_API_KEY) is off unless configured.</div>
     </div>
   </section>
 </main>
 <script src="/static/app.js"></script>
 </body>
 </html>
-
-
