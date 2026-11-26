@@ -266,6 +266,14 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             return FileResponse(str(index), media_type="text/html")
         return HTMLResponse("<html><body><h1>Little Muse</h1></body></html>")
 
+    @app.get("/static/app.css")
+    def app_css():
+        return FileResponse(str(STATIC_DIR / "app.css"), media_type="text/css")
+
+    @app.get("/static/app.js")
+    def app_js():
+        return FileResponse(str(STATIC_DIR / "app.js"), media_type="text/javascript")
+
     @app.get("/api/health")
     def health():
         return {
