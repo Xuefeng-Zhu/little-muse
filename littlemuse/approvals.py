@@ -48,7 +48,10 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 """
 
-KINDS = ("email_draft", "reminder", "task", "memory_write", "memory_remember")
+KINDS = (
+    "email_draft", "reminder", "task", "memory_write", "memory_remember",
+    "page_share",
+)
 
 # Fictional demo mailbox for the Lin family (seed data only; not real mail).
 SEED_EMAILS: list[dict] = [
@@ -284,7 +287,8 @@ class ApprovalStore:
         return self.get(approval_id)
 
     # -- execution (approved actions only) ------------------------------------
-    def execute(self, approval: dict, scheduler, memory_store, mailer) -> str:
+    def execute(self, approval: dict, scheduler, memory_store, mailer,
+                artifacts=None) -> str:
         """Run an approved action; returns a short receipt string."""
         kind = approval["kind"]
         payload = approval["payload"] or {}
@@ -320,4 +324,13 @@ class ApprovalStore:
         if kind == "memory_remember":
             rel = memory_store.remember(str(payload.get("fact", "")))
             return f"Saved fact to {rel}."
+        if kind == "page_share":
+            # Pages are private by default; only an approved share makes
+            # one public.
+            if artifacts is None or not hasattr(artifacts, "set_public"):
+                raise ValueError("artifact store is not available")
+            updated = artifacts.set_public(int(payload.get("id", 0)), True)
+            if updated is None:
+                raise ValueError("no artifact with that id")
+            return f"Page #{updated['id']} is now public."
         raise ValueError(f"unknown approval kind {kind!r}")
