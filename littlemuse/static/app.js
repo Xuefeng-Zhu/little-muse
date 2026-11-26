@@ -1,0 +1,1013 @@
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+const fmt = (n) => "$" + Number(n).toFixed(4);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function api(path, opts) {
+  let res;
+  try { res = await fetch(path, opts || {}); }
+  catch (e) { showErr("Network error: " + e); throw e; }
+  let data;
+  try { data = await res.json(); }
+  catch (e) { showErr("Unexpected response from the server."); throw e; }
+  if (data && data.error && !res.ok) showErr(data.error);
+  return data;
+}
+async function post(path, body) {
+  return await api(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+}
+function showErr(msg) {
+  const box = $("#errbox");
+  if (!box) return;
+  if (!msg) { box.hidden = true; box.textContent = ""; return; }
+  box.hidden = false; box.textContent = msg;
+}
+function setBusy(btn, busy, label) {
+  if (!btn) return;
+  btn.disabled = busy;
+  btn.innerHTML = busy ? '<span class="spinner"></span> ' + (label || "Loading…") : (btn.dataset.label || btn.textContent);
+}
+function loadStored(key) { try { return JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) { return {}; } }
+function storeKey(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
+function timeOf(ts) { return new Date(ts * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}); }
+function md(text) {
+  // minimal safe markdown: escape first, then inline code, bold, links, lists, line breaks
+  let t = esc(text);
+  t = t.replace(/`([^`]+)`/g, "<code>$1</code>");
+  t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" rel="noopener">$1</a>');
+  const paras = t.split(/\n{2,}/).map((p) => {
+    if (/^(\s*[-*] )/m.test(p)) {
+      const items = p.split("\n").filter((l) => l.trim()).map((l) => "<li>" + l.replace(/^\s*[-*]\s*/, "") + "</li>").join("");
+      return "<ul>" + items + "</ul>";
+    }
+    return "<p>" + p.replace(/\n/g, "<br>") + "</p>";
+  });
+  return paras.join("");
+}
+
+/* ————— theme (light/dark/auto) ————— */
+(function initTheme() {
+  const saved = localStorage.getItem("lm-theme") || "auto";
+  function apply(t) {
+    if (t === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", t);
+    $$("#theme-seg button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.theme === t)));
+  }
+  apply(saved);
+  $$("#theme-seg button").forEach((b) => b.addEventListener("click", () => {
+    localStorage.setItem("lm-theme", b.dataset.theme);
+    apply(b.dataset.theme);
+  }));
+})();
+
+/* ————— navigation (showTab keeps every tab loader) ————— */
+function showTab(name) {
+  // library covers the old artifacts/files tabs
+  if (name === "artifacts" || name === "files") {
+    showTab("library");
+    selectLib(name === "artifacts" ? "artifacts" : "media");
+    return;
+  }
+  $$("#main-nav button[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  $$("section.tab").forEach((s) => s.classList.toggle("active", s.id === "tab-" + name));
+  showErr();
+  closeDrawer();
+  if (name === "home") loadHome();
+  if (name === "feed") loadFeed();
+  if (name === "ideas") loadIdeas();
+  if (name === "goals") loadGoals();
+  if (name === "budget") loadBudget();
+  if (name === "memory") loadFiles();
+  if (name === "chat") { loadChats(); }
+  if (name === "timeline") loadTimeline();
+  if (name === "reminders") loadReminders();
+  if (name === "inbox") loadInbox();
+  if (name === "skills") loadSkills();
+  if (name === "library") { loadArtifacts(); loadFilesTab(); }
+  if (name === "settings") loadSettingsTab();
+  refreshAgentStatus();
+}
+$$("#main-nav button[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+$$("[data-go]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); showTab(b.dataset.go); }));
+/* drawer (mobile) */
+$("#menu-btn").addEventListener("click", () => {
+  const open = $("#sidebar").classList.toggle("open");
+  $("#drawer-scrim").hidden = !open;
+  $("#menu-btn").setAttribute("aria-expanded", String(open));
+});
+$("#drawer-scrim").addEventListener("click", closeDrawer);
+function closeDrawer() {
+  $("#sidebar").classList.remove("open");
+  $("#drawer-scrim").hidden = true;
+  const mb = $("#menu-btn"); if (mb) mb.setAttribute("aria-expanded", "false");
+}
+/* library segmented */
+function selectLib(which) {
+  $$("#lib-seg button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.lib === which)));
+  $("#lib-artifacts").hidden = which !== "artifacts";
+  $("#lib-media").hidden = which !== "media";
+}
+$$("#lib-seg button").forEach((b) => b.addEventListener("click", () => selectLib(b.dataset.lib)));
+
+async function refreshHeader() {
+  let b;
+  try { b = await api("/api/budget"); }
+  catch (e) { return {mode: "unknown", spent: 0, hard_stop: 0, readonly: false, terse: false}; }
+  $("#mode-tag").textContent = "mode: " + b.mode;
+  $("#mode-tag").className = "tag mode " + (b.mode === "readonly" ? "readonly" : b.mode === "terse" ? "terse" : "");
+  $("#spend-tag").textContent = "spent " + fmt(b.spent) + " of " + fmt(b.hard_stop);
+  const banner = $("#banner");
+  if (b.readonly) {
+    banner.style.display = "block";
+    banner.textContent = "Read-only mode — 100% of the budget is spent, so model calls are paused. Memory, reminders, and the budget page still work; chat will show the friendly refusal message.";
+  } else if (b.terse) {
+    banner.style.display = "block";
+    banner.textContent = "Terse mode — 80% of the budget is spent, so answers are short. Reset the ledger from the Budget tab to keep going.";
+  } else banner.style.display = "none";
+  refreshAgentStatus(b);
+  return b;
+}
+
+/* ————— agent status line + status panel (real app state) ————— */
+let isStreaming = false;
+let statusTimer = null;
+async function refreshAgentStatus(budget) {
+  if (isStreaming) { setAgentStatus("⏳", "Working…"); return; }
+  try {
+    const b = budget || await api("/api/budget");
+    if (b.readonly) { setAgentStatus("🔒", "Read-only — budget spent"); return; }
+    const tl = await api("/api/timeline");
+    const ev = (tl.events || [])[0];
+    const today = (tl.events || []).filter((e) => new Date(e.ts * 1000).toDateString() === new Date().toDateString()).length;
+    const sch = await api("/api/schedule");
+    const active = (sch.items || []).filter((i) => i.status === "active").length;
+    const appr = await api("/api/inbox");
+    const pending = (appr.approvals || []).filter((a) => a.status === "pending").length;
+    let icon = "💤", text = "Idle";
+    if (pending > 0) { icon = "🛡️"; text = pending + " approval" + (pending === 1 ? "" : "s") + " waiting"; }
+    else if (active > 0) { icon = "⏰"; text = "Checking reminders…"; }
+    else if (ev) { icon = "✨"; text = ev.summary.slice(0, 60); }
+    setAgentStatus(icon, text);
+  } catch (e) { /* keep previous status */ }
+  updateInboxBadge();
+}
+function setAgentStatus(icon, text) {
+  $("#agent-status-icon").textContent = icon;
+  $("#agent-status").textContent = text;
+}
+async function updateInboxBadge() {
+  try {
+    const d = await api("/api/inbox");
+    const n = (d.approvals || []).filter((a) => a.status === "pending").length;
+    const badge = $("#inbox-badge");
+    badge.hidden = n === 0;
+    badge.textContent = String(n);
+  } catch (e) {}
+}
+$("#agent-header-btn").addEventListener("click", () => {
+  $("#status-panel").hidden = false;
+  loadStatusTab(currentStatusTab);
+});
+$("#status-close").addEventListener("click", () => { $("#status-panel").hidden = true; });
+$$("[data-close-status]").forEach((el) => el.addEventListener("click", () => { $("#status-panel").hidden = true; }));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { $("#status-panel").hidden = true; closeDrawer(); }
+});
+let currentStatusTab = "activity";
+$$("#status-tabs button").forEach((b) => b.addEventListener("click", () => loadStatusTab(b.dataset.stab)));
+async function loadStatusTab(name) {
+  currentStatusTab = name;
+  $$("#status-tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.stab === name)));
+  const box = $("#status-list");
+  box.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
+  let rows = [];
+  if (name === "activity") {
+    const tl = await api("/api/timeline");
+    rows = (tl.events || []).slice(0, 8).map((e) => ({
+      icon: "✦", title: e.kind[0].toUpperCase() + e.kind.slice(1), desc: e.summary, time: timeOf(e.ts),
+    }));
+    if (!rows.length) rows = [{icon: "✦", title: "Quiet so far", desc: "No activity today yet.", time: ""}];
+  } else if (name === "approvals") {
+    const d = await api("/api/inbox");
+    rows = (d.approvals || []).map((a) => ({
+      icon: "🛡️", title: a.title || a.kind, desc: a.kind + " · " + a.status,
+      time: "", action: a.status === "pending" ? {label: "Review", go: () => { $("#status-panel").hidden = true; showTab("inbox"); }} : null,
+    }));
+    if (!rows.length) rows = [{icon: "🛡️", title: "Nothing here", desc: "No approvals yet.", time: ""}];
+  } else if (name === "history") {
+    const d = await api("/api/reminders");
+    rows = (d.deliveries || []).slice(0, 8).map((x) => ({
+      icon: "🕘", title: x.title, desc: x.kind + (x.note ? " · " + x.note : "") + (x.late ? " · late" : ""),
+      time: timeOf(x.ts),
+    }));
+    if (!rows.length) rows = [{icon: "🕘", title: "No history", desc: "Deliveries will appear here.", time: ""}];
+  } else if (name === "memory") {
+    const files = await api("/api/memory/files");
+    const list = (files.files || []).slice(0, 8);
+    rows = list.map((f) => ({icon: "🧠", title: f, desc: "Memory file", time: "", action: {label: "Open", go: () => { $("#status-panel").hidden = true; showTab("memory"); }}}));
+    if (!rows.length) rows = [{icon: "🧠", title: "No files", desc: "Memory is empty.", time: ""}];
+  }
+  box.innerHTML = "";
+  rows.forEach((r, idx) => {
+    const div = document.createElement("div");
+    div.className = "activity-row" + (idx === 0 && (name === "activity" || name === "history") ? " running" : "");
+    let html = '<span class="activity-icon" aria-hidden="true">' + esc(r.icon) + '</span>'
+      + '<span class="activity-text"><span class="activity-title">' + esc(r.title) + '</span>'
+      + '<span class="activity-desc" style="display:block">' + esc(r.desc) + '</span>'
+      + (r.time ? '<span class="activity-time" style="display:block">' + esc(r.time) + "</span>" : "") + "</span>";
+    div.innerHTML = html;
+    if (idx === 0 && (name === "activity")) {
+      const stop = document.createElement("button");
+      stop.className = "stop-btn";
+      stop.innerHTML = "<span></span><small>Stop</small>";
+      stop.setAttribute("aria-label", "Stop current work");
+      stop.title = "Stop current work";
+      stop.addEventListener("click", async () => {
+        const sch = await api("/api/schedule");
+        const first = (sch.items || []).find((i) => i.status === "active");
+        if (first) { const r2 = await post("/api/schedule/" + first.id + "/cancel"); showErr(r2.error || ""); }
+        loadStatusTab("activity"); refreshAgentStatus();
+      });
+      div.appendChild(stop);
+    }
+    if (r.action) {
+      const b2 = document.createElement("button");
+      b2.className = "secondary"; b2.textContent = r.action.label;
+      b2.addEventListener("click", r.action.go);
+      div.appendChild(b2);
+    }
+    box.appendChild(div);
+  });
+}
+/* auto status polling while the app is open */
+if (statusTimer) clearInterval(statusTimer);
+statusTimer = setInterval(() => { if (!document.hidden && $("#status-panel").hidden) refreshAgentStatus(); }, 30000);
+
+/* ————— home / feed / ideas / goals (M4) ————— */
+async function loadHome() {
+  const box = $("#home-briefing");
+  box.innerHTML = '<span class="loading"><span class="spinner"></span> Loading today…</span>';
+  let d;
+  try { d = await api("/api/home"); }
+  catch (e) { box.innerHTML = ""; return; }
+  box.textContent = (d.briefing && d.briefing.text) || "A quiet household day.";
+  const today = $("#home-today");
+  const due = d.due_now || d.due_today || [];
+  today.innerHTML = due.length
+    ? due.map((i) => "<div>• " + esc(i.title) + ' <span class="small">' + esc(i.kind) + "</span></div>").join("")
+    : '<div class="empty">Nothing due — enjoy the quiet.</div>';
+  $("#home-approvals").innerHTML = d.approvals && d.approvals.pending_count
+    ? d.approvals.pending_count + ' waiting in the <a href="#" data-go="inbox">Inbox</a>'
+    : '<div class="empty">No approvals waiting.</div>';
+  $("#home-feed").innerHTML = (d.feed || []).length
+    ? d.feed.slice(0, 3).map((f) => "<div>• " + esc(f.title) + "</div>").join("")
+    : '<div class="empty">No feed yet — generate one in the Feed tab.</div>';
+  $("#home-goals").innerHTML = (d.goals || []).length
+    ? d.goals.map((g) => "<div>• " + esc(g.title) + " — " + g.progress + '%</div><div class="goalbar"><div style="width:' + g.progress + '%"></div></div>')
+    : '<div class="empty">No goals yet.</div>';
+  const b = d.budget || {};
+  const pct = b.hard_stop ? Math.min(100, 100 * b.spent / b.hard_stop).toFixed(1) : "0";
+  $("#home-budget").innerHTML =
+    "<div>" + fmt(b.spent || 0) + " spent · " + fmt(b.remaining || 0) + " left · mode " + esc(b.mode || "") + "</div>" +
+    '<div class="bar"><div style="width:' + pct + '%"></div></div>' +
+    '<div class="small">Runway: ' + (b.projected_days != null ? Math.round(b.projected_days) + " days" : "—") + " · Cache " + Number(b.cache_hit_pct || 0).toFixed(0) + "%</div>";
+  $$("#tab-home [data-go]").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); showTab(el.dataset.go); }));
+}
+let feedVotes = loadStored("lm-feed-votes");
+async function loadFeed() {
+  const d = await api("/api/feed");
+  const box = $("#feed-list"); box.innerHTML = "";
+  const items = d.items || [];
+  if (!items.length) { box.innerHTML = '<div class="empty">No feed yet — tap Generate to build today’s digest.</div>'; return; }
+  items.forEach((f) => {
+    const key = String(f.id || f.title);
+    const card = document.createElement("div");
+    card.className = "feed-card";
+    const head = document.createElement("div");
+    head.className = "feed-card-head";
+    head.innerHTML = "<strong>" + esc(f.title) + '</strong> <span class="pill">' + esc(f.source) + "</span>";
+    const body = document.createElement("div");
+    body.className = "small";
+    body.textContent = f.body || "";
+    const actions = document.createElement("div");
+    actions.className = "feed-card-actions";
+    const up = document.createElement("button"); up.className = "vote-btn";
+    up.textContent = "👍"; up.setAttribute("aria-pressed", String(feedVotes[key] === "up"));
+    up.setAttribute("aria-label", "Mark helpful");
+    up.addEventListener("click", () => {
+      feedVotes[key] = feedVotes[key] === "up" ? null : "up"; storeKey("lm-feed-votes", feedVotes);
+      up.setAttribute("aria-pressed", String(feedVotes[key] === "up"));
+      if (feedVotes[key] === "up") { down.setAttribute("aria-pressed", "false"); }
+    });
+    const down = document.createElement("button"); down.className = "vote-btn";
+    down.textContent = "👎"; down.setAttribute("aria-pressed", String(feedVotes[key] === "down"));
+    down.setAttribute("aria-label", "Mark not helpful");
+    down.addEventListener("click", () => {
+      feedVotes[key] = feedVotes[key] === "down" ? null : "down"; storeKey("lm-feed-votes", feedVotes);
+      down.setAttribute("aria-pressed", String(feedVotes[key] === "down"));
+      if (feedVotes[key] === "down") { up.setAttribute("aria-pressed", "false"); }
+    });
+    const disc = document.createElement("button");
+    disc.className = "secondary"; disc.textContent = "Discuss";
+    disc.addEventListener("click", () => {
+      showTab("chat");
+      $("#chat-input").value = "About this feed item — " + f.title + ": ";
+      $("#chat-input").focus();
+    });
+    const go = document.createElement("button");
+    go.className = "secondary"; go.textContent = "Open in chat";
+    go.addEventListener("click", () => { disc.click(); });
+    actions.append(up, down, disc);
+    card.append(head, body, actions);
+    box.appendChild(card);
+  });
+  $("#feed-meta").textContent = items.length + " items";
+}
+$("#feed-gen").addEventListener("click", async (e) => {
+  const btn = e.currentTarget; setBusy(btn, true, "Generating…");
+  try { await post("/api/feed/generate"); await loadFeed(); }
+  finally { setBusy(btn, false); }
+});
+$("#feed-prompt").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#feed-gen").click(); });
+async function loadIdeas() {
+  const d = await api("/api/ideas");
+  const box = $("#idea-list"); box.innerHTML = "";
+  const open = (d.ideas || []).filter((i) => i.status === "open");
+  const done = (d.ideas || []).filter((i) => i.status !== "open");
+  if (!open.length && !done.length) { box.innerHTML = '<div class="empty">No ideas yet — the agent will suggest some from memory.</div>'; return; }
+  if (!open.length) box.innerHTML = '<div class="empty">No open ideas — later ones appear below.</div>';
+  open.forEach((i) => {
+    const card = document.createElement("div");
+    card.className = "idea-card";
+    const head = document.createElement("div");
+    head.innerHTML = "<strong>" + esc(i.title) + '</strong> <span class="pill">' + esc(i.kind) + "</span>";
+    const bod = document.createElement("div"); bod.textContent = i.body || "";
+    const actions = document.createElement("div"); actions.className = "actions";
+    const ok = document.createElement("button"); ok.className = "go"; ok.textContent = "Accept";
+    ok.addEventListener("click", async () => { const r = await post("/api/ideas/" + i.id + "/accept"); if (r.error) showErr(r.error); loadIdeas(); refreshHeader(); });
+    const no = document.createElement("button"); no.className = "secondary"; no.textContent = "Dismiss";
+    no.addEventListener("click", async () => { await post("/api/ideas/" + i.id + "/dismiss"); loadIdeas(); });
+    actions.append(ok, no); card.append(head, bod, actions);
+    box.appendChild(card);
+  });
+  done.forEach((i) => {
+    const div = document.createElement("div"); div.className = "idea-done";
+    div.textContent = (i.status === "accepted" ? "✓ " : "✕ ") + i.title;
+    box.appendChild(div);
+  });
+}
+$("#idea-add").addEventListener("click", async () => {
+  const title = $("#idea-title").value.trim(); if (!title) return;
+  const r = await post("/api/ideas", {title, body: $("#idea-body").value.trim(), kind: $("#idea-kind").value, payload: {title}});
+  if (r.error) { showErr(r.error); return; }
+  $("#idea-title").value = ""; $("#idea-body").value = ""; loadIdeas();
+});
+$$("[data-idea-tile]").forEach((t) => t.addEventListener("click", () => {
+  $("#idea-title").value = t.textContent.trim();
+  showTab("ideas");
+  $("#idea-title").focus();
+}));
+let goalsExpanded = false;
+async function loadGoals() {
+  const d = await api("/api/goals");
+  const box = $("#goal-list"); box.innerHTML = "";
+  const goals = d.goals || [];
+  if (!goals.length) { box.innerHTML = '<div class="empty">No goals yet — set one below.</div>'; return; }
+  // Tracking (active) vs Goals sections, Muse style
+  const sections = [
+    {key: "tracking", dot: "dot-green", label: "Tracking", color: "label-green", items: goals.filter((g) => g.status !== "done")},
+    {key: "done", dot: "dot-blue", label: "Goals", color: "label-blue", items: goals.filter((g) => g.status === "done")},
+  ];
+  sections.forEach((sec) => {
+    if (!sec.items.length) return;
+    const head = document.createElement("div");
+    head.className = "goal-section-head";
+    head.innerHTML = '<span class="dot ' + sec.dot + '" aria-hidden="true"></span><span class="' + sec.color + '">' + esc(sec.label) + "</span>";
+    box.appendChild(head);
+    const VISIBLE = 3;
+    const visible = (sec.key === "tracking" && !goalsExpanded) ? sec.items.slice(0, VISIBLE) : sec.items;
+    visible.forEach((g) => box.appendChild(goalRow(g)));
+    if (sec.key === "tracking" && sec.items.length > VISIBLE) {
+      const more = document.createElement("button");
+      more.className = "more-row";
+      more.innerHTML = "<span aria-hidden=\"true\">⠿</span> Show " + (goalsExpanded ? "fewer" : (sec.items.length - VISIBLE) + " more");
+      more.setAttribute("aria-expanded", String(goalsExpanded));
+      more.addEventListener("click", () => { goalsExpanded = !goalsExpanded; loadGoals(); });
+      box.appendChild(more);
+    }
+  });
+}
+function goalRow(g) {
+  const wrap = document.createElement("div");
+  const row = document.createElement("div");
+  row.className = "goal-row";
+  const done = g.progress >= 100;
+  const check = document.createElement("button");
+  check.className = "goal-check";
+  check.setAttribute("role", "checkbox");
+  check.setAttribute("aria-checked", String(done));
+  check.setAttribute("aria-label", (done ? "Reopen " : "Complete ") + g.title);
+  check.textContent = done ? "✓" : "";
+  check.addEventListener("click", async () => {
+    await post("/api/goals/" + g.id + "/progress", {progress: done ? 0 : 100});
+    loadGoals();
+  });
+  const main = document.createElement("div");
+  main.className = "goal-main";
+  const title = document.createElement("div");
+  title.className = "goal-title";
+  title.textContent = g.title;
+  const desc = document.createElement("div");
+  desc.className = "goal-desc";
+  desc.textContent = (g.description || (g.progress + "% complete")) + " · " + g.status;
+  const bar = document.createElement("div");
+  bar.className = "goalbar"; bar.innerHTML = '<div style="width:' + g.progress + '%"></div>';
+  main.append(title, desc, bar);
+  const kebab = document.createElement("button");
+  kebab.className = "kebab"; kebab.textContent = "⋯"; kebab.setAttribute("aria-label", "Goal options");
+  kebab.addEventListener("click", async () => {
+    const choice = prompt("Goal options — type one: 'complete' (100%), 'reset' (0%), or 'add milestone':");
+    if (!choice) return;
+    const c = choice.trim().toLowerCase();
+    if (c === "complete") await post("/api/goals/" + g.id + "/progress", {progress: 100});
+    else if (c === "reset") await post("/api/goals/" + g.id + "/progress", {progress: 0});
+    else if (c.startsWith("add")) {
+      const m = prompt("Milestone title:");
+      if (m) await post("/api/goals/" + g.id + "/milestones", {title: m.trim()});
+    } else { alert("Unknown option — use complete, reset, or add milestone."); return; }
+    loadGoals();
+  });
+  row.append(check, main, kebab);
+  wrap.appendChild(row);
+  (g.milestones || []).forEach((m) => {
+    const ms = document.createElement("div");
+    ms.className = "milestone-row";
+    ms.innerHTML = esc(m.title) + " ";
+    const b = document.createElement("button");
+    b.className = "secondary"; b.textContent = m.done ? "Reopen" : "Done";
+    b.addEventListener("click", async () => {
+      if (m.done) await post("/api/goals/" + g.id + "/milestones/" + m.id + "/reopen");
+      else await post("/api/goals/" + g.id + "/milestones/" + m.id + "/done");
+      loadGoals();
+    });
+    ms.appendChild(b); wrap.appendChild(ms);
+  });
+  const addRow = document.createElement("div"); addRow.className = "row";
+  const inp = document.createElement("input"); inp.type = "text"; inp.placeholder = "Milestone…";
+  inp.setAttribute("aria-label", "New milestone for " + g.title);
+  const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Add";
+  btn.addEventListener("click", async () => { if (!inp.value.trim()) return; await post("/api/goals/" + g.id + "/milestones", {title: inp.value.trim()}); loadGoals(); });
+  addRow.append(inp, btn); wrap.appendChild(addRow);
+  return wrap;
+}
+$("#goal-add").addEventListener("click", async () => {
+  const title = $("#goal-title").value.trim(); if (!title) return;
+  const r = await post("/api/goals", {title, description: $("#goal-desc").value.trim(), progress: 0});
+  if (r.error) { showErr(r.error); return; }
+  $("#goal-title").value = ""; $("#goal-desc").value = ""; loadGoals();
+});
+
+/* ————— chats ————— */
+let currentChat = null;
+async function loadChats() {
+  const data = await api("/api/chats");
+  const ul = $("#chat-list"); ul.innerHTML = "";
+  (data.chats || []).forEach((c) => {
+    const li = document.createElement("li");
+    li.textContent = c.name + (c.is_main ? " (main)" : "");
+    if (c.id === currentChat) li.className = "active";
+    li.addEventListener("click", () => { currentChat = c.id; loadChats(); loadChatMessages(); });
+    ul.appendChild(li);
+  });
+  if (currentChat == null && data.chats && data.chats.length) {
+    currentChat = data.chats[0].id;
+    loadChatMessages();
+  }
+  if (currentChat == null && $("#chat-log").children.length === 0) {
+    addMsg("Hi, I'm Little Muse. I run on a $10 budget — every answer shows its cost receipt below it. Try asking about Mia, or type \"remember I like oat milk\", or \"remind me to pick up the cake\".", "bot");
+  }
+}
+async function loadChatMessages() {
+  if (currentChat == null) return;
+  const d = await api("/api/chats/" + currentChat);
+  const log = $("#chat-log"); log.innerHTML = "";
+  (d.messages || []).forEach((m) => addMsg(m.content, m.role === "user" ? "user" : "bot"));
+  if (d.chat && d.chat.summary) {
+    const s = document.createElement("div"); s.className = "small";
+    s.textContent = "Earlier turns summarized: " + d.chat.summary;
+    log.appendChild(s);
+  }
+  if (!d.messages || !d.messages.length) {
+    addMsg("Hi, I'm Little Muse. Ask me about the household — or try \"remember I like oat milk\".", "bot");
+  }
+}
+$("#chat-add").addEventListener("click", async () => {
+  const name = $("#chat-new-name").value.trim() || "Untitled chat";
+  const c = await post("/api/chats", {name});
+  currentChat = c.id; $("#chat-new-name").value = "";
+  loadChats(); loadChatMessages();
+});
+$("#chat-rename").addEventListener("click", async () => {
+  if (currentChat == null) return;
+  const name = prompt("New name for this chat:");
+  if (!name || !name.trim()) return;
+  await post("/api/chats/" + currentChat + "/rename", {name: name.trim()});
+  loadChats();
+});
+$("#chat-archive").addEventListener("click", async () => {
+  if (currentChat == null) return;
+  await post("/api/chats/" + currentChat + "/archive");
+  currentChat = null; $("#chat-log").innerHTML = "";
+  loadChats();
+});
+function addMsg(text, who, receipt) {
+  const log = $("#chat-log");
+  if (log.children.length) {
+    const t = document.createElement("div");
+    t.className = "chat-time";
+    t.textContent = new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+    log.appendChild(t);
+  }
+  const div = document.createElement("div");
+  div.className = "msg " + who;
+  if (who === "bot") {
+    const inner = document.createElement("div");
+    inner.className = "md";
+    inner.innerHTML = md(text || "...");
+    div.appendChild(inner);
+  } else {
+    div.textContent = text;
+  }
+  if (receipt) {
+    const r = document.createElement("div");
+    r.className = "receipt";
+    r.textContent = receipt;
+    div.appendChild(r);
+  }
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  return div;
+}
+let pendingImage = null;
+function openImagePicker() { $("#chat-image").click(); }
+$("#chat-attach").addEventListener("click", openImagePicker);
+$("#chat-image-btn").addEventListener("click", openImagePicker);
+$("#chat-image").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingImage = reader.result;
+    $("#chat-image-note").textContent = "Attached: " + f.name + " (will be downscaled before sending).";
+  };
+  reader.readAsDataURL(f);
+});
+/* Voice dictation: browser Web Speech API (free, no server cost). */
+let recognition = null;
+$("#chat-mic").addEventListener("click", () => {
+  const btn = $("#chat-mic");
+  if (recognition) { recognition.stop(); recognition = null; btn.textContent = "🎤"; return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert("Voice dictation is not supported in this browser — type instead."); return; }
+  recognition = new SR();
+  recognition.lang = "en-US";
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.onresult = (event) => {
+    $("#chat-input").value = event.results[0][0].transcript;
+  };
+  recognition.onend = () => { recognition = null; btn.textContent = "🎤"; };
+  btn.textContent = "🛑";
+  recognition.start();
+});
+async function sendChat() {
+  const input = $("#chat-input"), btn = $("#chat-send");
+  const message = input.value.trim();
+  if ((!message && !pendingImage) || btn.disabled) return;
+  if (currentChat == null) { await loadChats(); }
+  if (currentChat == null) { addMsg("Create a chat first.", "bot"); return; }
+  input.value = ""; btn.disabled = true;
+  isStreaming = true; setAgentStatus("⏳", "Working…");
+  addMsg(message + (pendingImage ? " + image" : ""), "user");
+  const workersDiv = document.createElement("div");
+  $("#chat-log").appendChild(workersDiv);
+  const botDiv = addMsg("", "bot");
+  const botMd = botDiv.querySelector(".md");
+  let streamText = "";
+  const image = pendingImage;
+  pendingImage = null;
+  $("#chat-image-note").textContent = "";
+  try {
+    const res = await fetch("/api/chats/" + currentChat + "/stream", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({message, image})
+    });
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value);
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
+        if (!line.startsWith("data:")) continue;
+        const evt = JSON.parse(line.slice(5));
+        if (evt.type === "delta") { streamText += evt.text; botMd.innerHTML = md(streamText || "..."); }
+        if (evt.type === "worker") {
+          const chip = document.createElement("div");
+          chip.className = "worker-chip";
+          chip.textContent = "⛏ worker " + evt.index + ": " + evt.status + (evt.task ? " — " + evt.task : "");
+          workersDiv.appendChild(chip);
+        }
+        if (evt.type === "error") { streamText = evt.message; botMd.textContent = evt.message; }
+        if (evt.type === "done" && evt.result) {
+          const d = evt.result; const u = d.usage || {};
+          const pct = d.cache_hit_pct != null ? d.cache_hit_pct : 0;
+          let receipt = fmt(d.cost_usd) + " · " + pct.toFixed(0) + "% cached · "
+            + (u.input_tokens != null ? (u.input_tokens + " in / " + u.output_tokens + " out") : "")
+            + " · mode " + d.mode;
+          let r = document.createElement("div"); r.className = "receipt"; r.textContent = receipt;
+          botDiv.appendChild(r);
+        }
+      }
+    }
+  } catch (e) { botMd.textContent = "Network error: " + e; }
+  btn.disabled = false;
+  isStreaming = false;
+  refreshHeader();
+}
+$("#chat-send").addEventListener("click", sendChat);
+$("#chat-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
+
+/* ————— timeline ————— */
+async function loadTimeline() {
+  const d = await api("/api/timeline");
+  const box = $("#tl-events"); box.innerHTML = "";
+  (d.events || []).forEach((e) => {
+    const div = document.createElement("div");
+    div.textContent = new Date(e.ts * 1000).toISOString().slice(0, 19).replace("T", " ")
+      + " · " + e.kind + " · " + e.summary;
+    box.appendChild(div);
+  });
+  const c = d.checkpoint;
+  $("#tl-status").textContent = c
+    ? "Latest checkpoint #" + c.id + ": " + c.label + " (" + new Date(c.ts * 1000).toISOString().slice(0,19) + ")"
+    : "No checkpoints yet.";
+}
+$("#tl-checkpoint").addEventListener("click", async () => {
+  await post("/api/timeline/checkpoint"); loadTimeline();
+});
+$("#tl-undo").addEventListener("click", async () => {
+  const d = await post("/api/timeline/undo");
+  $("#tl-status").textContent = d.error ? d.error : "Restored checkpoint #" + d.restored.id + ".";
+  loadTimeline();
+});
+
+/* ————— reminders ————— */
+async function loadReminders() {
+  await post("/api/schedule/tick");
+  const d = await api("/api/reminders");
+  const box = $("#rem-list"); box.innerHTML = "";
+  const rows = (await api("/api/schedule")).items || [];
+  if (!rows.length) { box.innerHTML = '<div class="empty">No reminders yet — create one above.</div>'; }
+  rows.forEach((i) => {
+    const div = document.createElement("div");
+    div.className = "rem-row";
+    div.innerHTML = esc("#" + i.id + " [" + i.kind + "/" + i.schedule_kind + "] " + i.title)
+      + '<span class="pill">' + esc(i.status) + '</span>'
+      + '<span class="pill">next ' + new Date(i.next_run * 1000).toISOString().slice(0,16).replace("T"," ") + "</span>";
+    if (i.status === "active") {
+      const b = document.createElement("button");
+      b.className = "secondary"; b.textContent = "Cancel";
+      b.addEventListener("click", async () => { await post("/api/schedule/" + i.id + "/cancel"); loadReminders(); });
+      div.appendChild(b);
+    }
+    box.appendChild(div);
+  });
+  const db = $("#rem-deliveries"); db.innerHTML = "";
+  (d.deliveries || []).forEach((x) => {
+    const div = document.createElement("div");
+    div.textContent = new Date(x.ts * 1000).toISOString().slice(0,19).replace("T"," ") + " · " + x.kind + " · " + x.title + " · " + (x.note || "");
+    if (x.late) { const p = document.createElement("span"); p.className = "pill late"; p.textContent = "late"; div.appendChild(p); }
+    db.appendChild(div);
+  });
+}
+$("#rem-create").addEventListener("click", async () => {
+  const sched = $("#rem-sched").value;
+  const when = $("#rem-when").value;
+  const body = {
+    kind: $("#rem-kind").value,
+    title: $("#rem-title").value.trim(),
+    body: $("#rem-body").value.trim(),
+    schedule_kind: sched,
+    run_at: sched === "once" && when ? new Date(when).toISOString() : null,
+    time_of_day: $("#rem-time").value.trim() || null,
+    weekday: $("#rem-weekday").value.trim() ? Number($("#rem-weekday").value) : null,
+    cron: $("#rem-cron").value.trim() || null,
+  };
+  if (!body.title) return;
+  const r = await post("/api/schedule", body);
+  if (r.error) alert(r.error); else loadReminders();
+});
+
+/* ————— inbox + approvals ————— */
+async function loadInbox() {
+  const d = await api("/api/inbox");
+  const inbox = $("#inbox-list"); inbox.innerHTML = "";
+  (d.emails || []).forEach((e) => {
+    const div = document.createElement("div");
+    div.className = "inbox-row";
+    div.innerHTML = "<strong>" + esc(e.subject) + '</strong> <span class="small">from ' + esc(e.from_addr) + "</span><br>" + esc(e.body);
+    inbox.appendChild(div);
+  });
+  if (!(d.emails || []).length) inbox.innerHTML = '<div class="empty">No messages.</div>';
+  const list = $("#approval-list"); list.innerHTML = "";
+  (d.approvals || []).forEach((a) => {
+    const card = document.createElement("div");
+    card.className = "approval-card";
+    card.innerHTML = "<strong>#" + a.id + " " + esc(a.kind) + ": " + esc(a.title) + '</strong> <span class="pill pending">' + esc(a.status) + "</span>";
+    const payload = document.createElement("pre");
+    payload.textContent = JSON.stringify(a.payload);
+    card.appendChild(payload);
+    if (a.status === "pending") {
+      const edit = document.createElement("button");
+      edit.className = "secondary"; edit.textContent = "Edit";
+      edit.addEventListener("click", async () => {
+        const raw = prompt("Payload JSON:", JSON.stringify(a.payload));
+        if (!raw) return;
+        let parsed; try { parsed = JSON.parse(raw); } catch (e) { alert("Invalid JSON"); return; }
+        await post("/api/approvals/" + a.id + "/edit", {payload: parsed});
+        loadInbox();
+      });
+      const ok = document.createElement("button");
+      ok.className = "go"; ok.textContent = "Accept";
+      ok.addEventListener("click", async () => { await post("/api/approvals/" + a.id + "/approve"); loadInbox(); refreshHeader(); });
+      const no = document.createElement("button");
+      no.className = "secondary"; no.textContent = "Decline";
+      no.addEventListener("click", async () => { await post("/api/approvals/" + a.id + "/decline"); loadInbox(); });
+      const actions = document.createElement("div"); actions.className = "actions";
+      actions.append(edit, ok, no); card.appendChild(actions);
+    } else if (a.note) {
+      const n = document.createElement("div"); n.className = "small"; n.textContent = a.note;
+      card.appendChild(n);
+    }
+    list.appendChild(card);
+  });
+  if (!(d.approvals || []).length) list.innerHTML = '<div class="empty">No approvals yet.</div>';
+  const ob = $("#outbox-list"); ob.innerHTML = "";
+  (d.outbox || []).forEach((m) => {
+    const div = document.createElement("div");
+    div.className = "outbox-row";
+    div.textContent = "To " + m.to + " — " + m.subject + " (via " + m.via + ")";
+    ob.appendChild(div);
+  });
+  if (!(d.outbox || []).length) ob.textContent = "Nothing sent yet.";
+}
+$("#ap-propose").addEventListener("click", async () => {
+  let payload = {};
+  const raw = $("#ap-payload").value.trim();
+  if (raw) { try { payload = JSON.parse(raw); } catch (e) { alert("Invalid JSON payload"); return; } }
+  const r = await post("/api/approvals", {kind: $("#ap-kind").value, title: $("#ap-title").value.trim(), payload});
+  if (r.error) alert(r.error); else loadInbox();
+});
+
+/* ————— memory (M1) ————— */
+async function loadFiles() {
+  const data = await api("/api/memory/files");
+  const ul = $("#file-list"); ul.innerHTML = "";
+  data.files.forEach((f) => {
+    const li = document.createElement("li");
+    li.textContent = f;
+    li.addEventListener("click", async () => {
+      const d = await (await fetch("/api/memory/file?path=" + encodeURIComponent(f))).json();
+      $("#mem-view").textContent = d.content || d.error || "";
+    });
+    ul.appendChild(li);
+  });
+}
+$("#mem-search").addEventListener("click", async () => {
+  const q = $("#mem-q").value.trim(); if (!q) return;
+  const data = await api("/api/memory/search?q=" + encodeURIComponent(q));
+  const box = $("#mem-results"); box.innerHTML = "";
+  (data.results || []).forEach((r) => {
+    const div = document.createElement("div");
+    div.textContent = "[" + r.path + "] " + r.snippet;
+    box.appendChild(div);
+  });
+  if (!data.results || !data.results.length) box.textContent = "No matches.";
+});
+$("#fact-save").addEventListener("click", async () => {
+  const fact = $("#fact-input").value.trim(); if (!fact) return;
+  await post("/api/memory/remember", {fact});
+  $("#fact-input").value = ""; loadFiles();
+});
+$("#wf-save").addEventListener("click", async () => {
+  const path = $("#wf-path").value.trim(), content = $("#wf-content").value;
+  if (!path) return;
+  await post("/api/memory/write", {path, content});
+  $("#wf-content").value = ""; loadFiles();
+});
+
+/* ————— budget (M1) ————— */
+function table(rows, headers) {
+  if (!rows.length) return "<div>No calls yet.</div>";
+  let h = "<table><thead><tr>" + headers.map((x) => "<th>" + x + "</th>").join("") + "</tr></thead><tbody>";
+  rows.forEach((r) => { h += "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>"; });
+  return h + "</tbody></table>";
+}
+async function loadBudget() {
+  const b = await refreshHeader();
+  $("#b-spent").textContent = fmt(b.spent) + " spent";
+  $("#b-remain").textContent = fmt(b.remaining) + " left to the " + fmt(b.hard_stop) + " hard stop (" + fmt(b.abs_cap) + " product cap)";
+  const pct = Math.min(100, 100 * b.spent / b.hard_stop);
+  const bar = $("#b-bar");
+  bar.style.width = pct + "%";
+  bar.className = b.readonly ? "full" : b.terse ? "warn" : "";
+  $("#b-detail").innerHTML =
+    "<div>Mode: <span class='mode " + b.mode + "'>" + b.mode + "</span>"
+    + " · Cache hit: " + b.cache_hit_pct.toFixed(1) + "%"
+    + " · Today: " + fmt(b.today_spent) + " / " + fmt(b.daily_cap)
+    + " · Per-turn cap: " + fmt(b.per_turn_cap)
+    + " · Calls: " + b.calls
+    + (b.projected_days != null ? " · Projected runway: " + Math.round(b.projected_days) + " days" : "")
+    + " · Provider: " + b.provider + " (" + b.model + ")</div>";
+  $("#b-features").innerHTML = table(
+    Object.entries(b.per_feature).map(([k, v]) => [k, fmt(v.spent), v.calls]),
+    ["Feature", "Spent", "Calls"]);
+  $("#b-buckets").innerHTML = table(
+    Object.entries(b.per_bucket).map(([k, v]) => [k, fmt(v.spent), v.calls]),
+    ["Bucket", "Spent", "Calls"]);
+  const ledger = await api("/api/ledger?limit=15");
+  $("#b-recent").innerHTML = table(
+    (ledger.calls || []).map((c) => [c.ts_iso.slice(0, 19).replace("T", " "), c.feature, fmt(c.cost_usd), c.status]),
+    ["Time (UTC)", "Feature", "Cost", "Status"]);
+}
+$("#b-reset").addEventListener("click", async () => {
+  await post("/api/budget/reset");
+  loadBudget();
+});
+
+/* ————— skills (M3) ————— */
+async function loadSkills() {
+  const d = await api("/api/skills");
+  const box = $("#skill-list"); box.innerHTML = "";
+  (d.skills || []).forEach((s) => {
+    const div = document.createElement("div");
+    div.className = "skill-row";
+    div.innerHTML = "<strong>" + esc(s.name) + "</strong> — " + esc(s.description)
+      + " <span class='pill'>" + esc((s.triggers || []).join(", ")) + "</span>";
+    const open = document.createElement("button");
+    open.className = "secondary"; open.textContent = "Open";
+    open.addEventListener("click", async () => {
+      const full = await api("/api/skills/" + encodeURIComponent(s.name));
+      $("#skill-editor").value = full.body ? "---\nname: " + full.name + "\ndescription: " + full.description + "\ntriggers: [" + (full.triggers || []).join(", ") + "]\n---\n\n" + full.body : "";
+    });
+    div.appendChild(open);
+    box.appendChild(div);
+  });
+}
+$("#skill-save").addEventListener("click", async () => {
+  const content = $("#skill-editor").value;
+  const r = await post("/api/skills", {content});
+  $("#skill-msg").textContent = r.error ? r.error : "Saved skill " + r.name;
+  loadSkills();
+});
+$("#skill-delete").addEventListener("click", async () => {
+  const m = $("#skill-editor").value.match(/name:\s*([a-z0-9\-]+)/);
+  if (!m) { $("#skill-msg").textContent = "Name the skill in front matter first."; return; }
+  const r = await fetch("/api/skills/" + encodeURIComponent(m[1]), {method: "DELETE"});
+  $("#skill-msg").textContent = r.ok ? "Deleted" : "Not found";
+  loadSkills();
+});
+
+/* ————— artifacts (M3) ————— */
+async function loadArtifacts() {
+  const d = await api("/api/artifacts");
+  const box = $("#art-list"); box.innerHTML = "";
+  (d.artifacts || []).forEach((a) => {
+    const div = document.createElement("div");
+    div.className = "idea-card";
+    div.innerHTML = "<strong>#" + a.id + " " + esc(a.title) + "</strong> (" + esc(a.kind) + ")"
+      + (a.public ? " <span class='pill'>public</span>" : " <span class='pill'>private</span>");
+    const pv = document.createElement("button");
+    pv.className = "secondary"; pv.textContent = "Preview";
+    pv.addEventListener("click", async () => {
+      const p = $("#art-preview");
+      if (a.kind === "html" || a.kind === "pdf") {
+        p.innerHTML = "<iframe src='/api/artifacts/" + a.id + "/preview' style='width:100%;height:480px;border:1px solid var(--line);border-radius:12px'></iframe>";
+      } else {
+        const j = await api("/api/artifacts/" + a.id + "/preview");
+        p.textContent = JSON.stringify(j.outline, null, 2);
+      }
+    });
+    const dl = document.createElement("a");
+    dl.className = "go"; dl.textContent = "Download";
+    dl.href = "/api/artifacts/" + a.id + "/download"; dl.download = "";
+    const sh = document.createElement("button");
+    sh.className = "secondary"; sh.textContent = a.public ? "Make private" : "Share publicly…";
+    sh.addEventListener("click", async () => {
+      const r = await post("/api/artifacts/" + a.id + "/share", {public: !a.public});
+      alert(r.shared ? "Shared" : "Sharing needs an approval card (see Inbox tab).");
+      loadArtifacts();
+    });
+    const actions = document.createElement("div"); actions.className = "actions";
+    actions.append(pv, dl, sh); div.appendChild(actions);
+    box.appendChild(div);
+  });
+  if (!(d.artifacts || []).length) box.innerHTML = '<div class="lib-empty">Nothing created yet — Documents, dashboards, and other creations will appear here.</div>';
+}
+$("#art-create").addEventListener("click", async () => {
+  const r = await post("/api/artifacts", {
+    title: $("#art-title").value.trim(), kind: $("#art-kind").value,
+    prompt: $("#art-prompt").value.trim(),
+  });
+  if (r.error) alert(r.error); else loadArtifacts();
+});
+
+/* ————— files (M3) ————— */
+async function loadFilesTab() {
+  const d = await api("/api/files");
+  const box = $("#file-lib-list"); box.innerHTML = "";
+  (d.files || []).forEach((f) => {
+    const div = document.createElement("div");
+    div.className = "idea-card";
+    div.textContent = f.name + " · " + f.chunks + " chunk(s) · " + f.size + " bytes";
+    box.appendChild(div);
+  });
+  if (!(d.files || []).length) box.innerHTML = '<div class="lib-empty">Nothing uploaded yet — PDFs, docs, and notes you add will appear here.</div>';
+}
+$("#file-upload-btn").addEventListener("click", async () => {
+  const f = $("#file-upload").files[0];
+  if (!f) return;
+  const form = new FormData();
+  form.append("file", f);
+  const res = await fetch("/api/files", {method: "POST", body: form});
+  const j = await res.json();
+  $("#file-msg").textContent = j.error ? j.error : "Uploaded " + j.name + " (" + j.chunks + " chunks)";
+  loadFilesTab();
+});
+$("#file-search-btn").addEventListener("click", async () => {
+  const q = $("#file-q").value.trim(); if (!q) return;
+  const d = await api("/api/files/search?q=" + encodeURIComponent(q));
+  const box = $("#file-results"); box.innerHTML = "";
+  (d.results || []).forEach((r) => {
+    const div = document.createElement("div");
+    div.innerHTML = "<strong>[" + esc(r.citation) + "]</strong> " + esc(r.snippet);
+    box.appendChild(div);
+  });
+  if (!(d.results || []).length) box.textContent = "No matches.";
+});
+
+/* ————— settings / connectors (M3) ————— */
+function checkpointNow() { return post("/api/timeline/checkpoint"); }
+function undoNow() { return post("/api/timeline/undo"); }
+async function loadSettingsTab() {
+  const b = await refreshHeader();
+  const pct = b.hard_stop ? Math.min(100, 100 * b.spent / b.hard_stop) : 0;
+  $("#set-budget").innerHTML =
+    "<div><strong>" + fmt(b.spent) + " spent</strong> · " + fmt(b.remaining) + " left · mode " + esc(b.mode) + "</div>" +
+    '<div class="bar"><div class="' + (b.readonly ? "full" : b.terse ? "warn" : "") + '" style="width:' + pct + '%"></div></div>' +
+    '<div class="small">Hard stop ' + fmt(b.hard_stop) + " · Product cap " + fmt(b.abs_cap) + " · Today " + fmt(b.today_spent) + " / " + fmt(b.daily_cap) + "</div>";
+  $("#set-budget-detail").innerHTML =
+    "Cache hit " + Number(b.cache_hit_pct || 0).toFixed(1) + "% · Calls " + b.calls
+    + (b.projected_days != null ? " · Runway " + Math.round(b.projected_days) + " days" : "")
+    + " · Provider " + esc(b.provider || "") + " (" + esc(b.model || "") + ")";
+  const d = await api("/api/connectors");
+  const box = $("#conn-list"); box.innerHTML = "";
+  (d.connectors || []).forEach((c) => {
+    const row = document.createElement("div");
+    row.className = "ios-row";
+    row.innerHTML = '<span class="ios-label"><strong>' + esc(c.name) + "</strong>"
+      + '<span class="ios-sub">key from ' + esc(c.key_env) + " · " + (c.key_present ? "key present" : "no key") + "</span></span>"
+      + (c.enabled ? '<span class="pill pill-on">on</span>' : '<span class="pill">off</span>');
+    box.appendChild(row);
+  });
+  if (!(d.connectors || []).length) box.innerHTML = '<div class="empty">No connectors configured.</div>';
+}
+$("#set-consol").addEventListener("click", async (e) => {
+  const btn = e.currentTarget, msg = $("#set-consol-msg");
+  setBusy(btn, true, "Reviewing…"); msg.textContent = "";
+  try {
+    const r = await post("/api/memory/consolidation/run");
+    msg.textContent = r.error ? r.error : "Proposed " + (r.approval_ids || []).length + " edit(s) as approvals — review them in the Inbox.";
+  } finally { setBusy(btn, false); }
+});
+$("#set-checkpoint").addEventListener("click", async () => {
+  const r = await checkpointNow();
+  $("#set-tl-status").textContent = r.error ? r.error : "Checkpoint #" + r.id + " saved.";
+});
+$("#set-undo").addEventListener("click", async () => {
+  const d = await undoNow();
+  $("#set-tl-status").textContent = d.error ? d.error : "Restored checkpoint #" + d.restored.id + ".";
+});
+
+/* ————— boot: Chat is the default screen ————— */
+$("#chat-send").dataset.label = "Send";
+refreshHeader();
+showTab("chat");
+
+
+
+

@@ -3,133 +3,178 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Little Muse — household assistant on a $10 budget</title>
-<style>
-  :root {
-    --paper: #f3ead9; --card: #fffdf8; --ink: #241f1a; --clay: #b4552d;
-    --sage: #4f6b4f; --line: #e0d5bd; --amber: #a86a1f; --red: #9c2b1f;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--paper); color: var(--ink);
-    font: 16px/1.5 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  }
-  header {
-    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
-    padding: 18px 24px 10px; border-bottom: 3px solid var(--clay);
-  }
-  h1 { font-family: Georgia, "Iowan Old Style", serif; font-size: 28px; margin: 0; }
-  h1 .sub { font-size: 14px; font-family: inherit; color: var(--sage); }
-  .tag { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--card); }
-  nav { display: flex; gap: 8px; padding: 12px 24px 0; flex-wrap: wrap; }
-  nav button {
-    font: inherit; cursor: pointer; border: 1px solid var(--line);
-    background: var(--card); color: var(--ink); padding: 8px 18px;
-    border-radius: 8px 8px 0 0; border-bottom: none;
-  }
-  nav button[aria-selected="true"] { background: var(--clay); color: #fff; border-color: var(--clay); }
-  main { padding: 16px 24px 32px; max-width: 880px; }
-  section.tab { display: none; } section.tab.active { display: block; }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
-    padding: 14px 16px; margin-bottom: 12px;
-  }
-  #chat-log { display: flex; flex-direction: column; gap: 10px; }
-  .msg { max-width: 78%; padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; }
-  .msg.user { align-self: flex-end; background: var(--sage); color: #fff; border-bottom-right-radius: 6px; }
-  .msg.bot { align-self: flex-start; background: #efe6d0; border-bottom-left-radius: 6px; }
-  .receipt { font-size: 12px; color: var(--amber); margin-top: 6px; font-variant-numeric: tabular-nums; }
-  .row { display: flex; gap: 8px; margin-top: 12px; }
-  input[type="text"], textarea, input[type="datetime-local"], select {
-    font: inherit; padding: 9px 12px; border: 1px solid var(--line);
-    border-radius: 8px; background: #fff; width: 100%;
-  }
-  button.go {
-    font: inherit; cursor: pointer; border: none; background: var(--clay);
-    color: #fff; padding: 9px 20px; border-radius: 8px; white-space: nowrap;
-  }
-  button.go:disabled { opacity: .55; cursor: default; }
-  button.secondary {
-    font: inherit; cursor: pointer; border: 1px solid var(--line);
-    background: var(--card); padding: 8px 14px; border-radius: 8px; white-space: nowrap;
-  }
-  .mem { display: grid; grid-template-columns: 240px 1fr; gap: 12px; }
-  .mem ul { list-style: none; margin: 0; padding: 0; font-size: 14px; }
-  .mem li { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
-  .mem li:hover { background: #efe6d0; }
-  .chatwrap { display: grid; grid-template-columns: 200px 1fr; gap: 12px; }
-  .chatlist li { padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
-  .chatlist li:hover { background: #efe6d0; }
-  .chatlist li.active { background: var(--clay); color: white; }
-  .small { font-size: 13px; color: #6b6259; }
-  .big { font-family: Georgia, serif; font-size: 30px; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
-  td, th { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
-  .bar { height: 12px; background: #e8dcc0; border-radius: 6px; overflow: hidden; margin: 8px 0; }
-  .bar > div { height: 100%; background: var(--sage); }
-  .bar > div.warn { background: var(--amber); } .bar > div.full { background: var(--red); }
-  .mode { font-weight: 700; } .mode.terse { color: var(--amber); } .mode.readonly { color: var(--red); }
-  #banner { display: none; background: #f8e6dd; border: 1px solid var(--red); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
-  pre { white-space: pre-wrap; margin: 0; font-size: 14px; }
-  .pill { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
-  .pill.late { background: #f8e6dd; border-color: var(--red); color: var(--red); }
-  .pill.pending { background: #fdf6df; }
-  .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-  .home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .briefing { font-family: Georgia, serif; font-size: 20px; }
-  .err { background: #f8e6dd; border: 1px solid var(--red); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; display: none; }
-  .loading { color: var(--amber); }
-  .empty { color: #6b6259; font-style: italic; padding: 6px 0; }
-  .goalbar { height: 8px; background: #e8dcc0; border-radius: 4px; overflow: hidden; margin: 4px 0 8px; }
-  .goalbar > div { height: 100%; background: var(--clay); }
-  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--clay); border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -1px; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @media (max-width: 640px) {
-    main { padding: 12px; }
-    header { padding: 12px; }
-    nav { padding: 8px 12px 0; overflow-x: auto; flex-wrap: nowrap; }
-    nav button { white-space: nowrap; }
-    .mem, .chatwrap, .home-grid { grid-template-columns: 1fr; }
-    .msg { max-width: 92%; }
-    .small { font-size: 12px; }
-  }
-</style>
+<title>Little Muse</title>
+<link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header>
-  <h1>Little Muse <span class="sub">— household help for the fictional Lin family</span></h1>
-  <span class="tag" id="mode-tag">mode: …</span>
-  <span class="tag" id="spend-tag">spent …</span>
-</header>
-<nav role="tablist">
-  <button role="tab" data-tab="home" aria-selected="true">Home</button>
-  <button role="tab" data-tab="chat" aria-selected="false">Chat</button>
-  <button role="tab" data-tab="feed" aria-selected="false">Feed</button>
-  <button role="tab" data-tab="ideas" aria-selected="false">Ideas</button>
-  <button role="tab" data-tab="goals" aria-selected="false">Goals</button>
-  <button role="tab" data-tab="timeline" aria-selected="false">Timeline</button>
-  <button role="tab" data-tab="artifacts" aria-selected="false">Artifacts</button>
-  <button role="tab" data-tab="reminders" aria-selected="false">Reminders</button>
-  <button role="tab" data-tab="inbox" aria-selected="false">Inbox</button>
-  <button role="tab" data-tab="memory" aria-selected="false">Memory</button>
-  <button role="tab" data-tab="skills" aria-selected="false">Skills</button>
-  <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
-  <button role="tab" data-tab="budget" aria-selected="false">Budget</button>
-  <button role="tab" data-tab="files" aria-selected="false">Files</button>
-</nav>
-<main>
-  <div id="banner"></div>
-  <div id="errbox" class="err" role="alert"></div>
+<a class="skip" href="#chat-input">Skip to chat</a>
+<button id="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">☰</button>
+<div id="drawer-scrim" hidden></div>
 
-  <section class="tab active" id="tab-home" role="tabpanel">
+<aside id="sidebar" aria-label="Main navigation">
+  <nav role="tablist" aria-label="Sections" id="main-nav">
+    <button role="tab" data-tab="chat" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5Z"/></svg></span>
+      <span class="nav-label">Chat</span>
+    </button>
+    <button role="tab" data-tab="feed" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg></span>
+      <span class="nav-label">Feed</span>
+    </button>
+    <button role="tab" data-tab="ideas" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M8 14c-.9-.7-1.5-1.8-1.5-3A5.5 5.5 0 0 1 12 5.5a5.5 5.5 0 0 1 5.5 5.5c0 1.2-.6 2.3-1.5 3L15 16H9l-1 2Z"/></svg></span>
+      <span class="nav-label">Ideas</span>
+    </button>
+    <button role="tab" data-tab="goals" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg></span>
+      <span class="nav-label">Goals</span>
+    </button>
+    <button role="tab" data-tab="library" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19.5V6a2 2 0 0 1 2-2h13v13H6a2 2 0 0 0-2 2Zm0 0A2 2 0 0 0 6 21h13v-4"/></svg></span>
+      <span class="nav-label">Library</span>
+    </button>
+    <button role="tab" data-tab="timeline" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span>
+      <span class="nav-label">Timeline</span>
+    </button>
+    <button role="tab" data-tab="reminders" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7Zm-4 9a2 2 0 0 1-4 0"/></svg></span>
+      <span class="nav-label">Reminders</span>
+    </button>
+    <button role="tab" data-tab="inbox" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 12h-5l-2 3H9l-2-3H2M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.7 4H7.3a2 2 0 0 0-1.8 1.1Z"/></svg></span>
+      <span class="nav-label">Inbox</span><span class="nav-badge" id="inbox-badge" hidden></span>
+    </button>
+    <button role="tab" data-tab="memory" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 11a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0a3 3 0 0 1 3 3c0 2-1 3-3 5-2-2-3-3-3-5a3 3 0 0 1 3-3Zm0 6v4"/></svg></span>
+      <span class="nav-label">Memory</span>
+    </button>
+    <button role="tab" data-tab="skills" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/></svg></span>
+      <span class="nav-label">Skills</span>
+    </button>
+    <button role="tab" data-tab="home" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10.5 9-8 9 8V21l-7-1v-5H10v5l-7 1Z"/></svg></span>
+      <span class="nav-label">Home</span>
+    </button>
+    <button role="tab" data-tab="budget" aria-selected="false" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12.5h5"/></svg></span>
+      <span class="nav-label">Budget</span>
+    </button>
+    <button role="tab" data-tab="settings" aria-selected="false" class="nav-item settings-item">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.06-.4.1-.8.1-1.2Z"/></svg></span>
+      <span class="nav-label">Settings</span>
+    </button>
+  </nav>
+
+  <section class="side-chats" aria-label="Chats">
+    <h2>Chats</h2>
+    <ul class="chatlist" id="chat-list"></ul>
+    <div class="row compact">
+      <input type="text" id="chat-new-name" placeholder="New chat…" aria-label="New chat name">
+      <button class="go" id="chat-add" title="New chat">＋</button>
+    </div>
+    <div class="row compact">
+      <button class="secondary" id="chat-rename">Rename</button>
+      <button class="secondary" id="chat-archive">Archive</button>
+    </div>
+  </section>
+
+  <footer class="sidebar-foot">
+    <span class="tag mode" id="mode-tag">mode: …</span>
+    <span class="tag" id="spend-tag">spent …</span>
+  </footer>
+</aside>
+
+<main id="content">
+  <header id="agent-header">
+    <button id="agent-header-btn" aria-haspopup="dialog" aria-label="Open status panel">
+      <span class="avatar-wrap">
+        <svg class="avatar" viewBox="0 0 100 100" role="img" aria-label="Little Muse avatar">
+          <circle cx="50" cy="50" r="50" fill="#F0D9B5"/>
+          <circle cx="50" cy="46" r="20" fill="#E8B98A"/>
+          <path d="M30 46a20 20 0 0 1 40 0c0 6-3 5-5 0-4-10-26-10-30 0-2 5-5 6-5 0Z" fill="#3B2A1D"/>
+          <circle cx="32" cy="38" r="7" fill="#3B2A1D"/><circle cx="42" cy="30" r="8" fill="#3B2A1D"/>
+          <circle cx="56" cy="28" r="8" fill="#3B2A1D"/><circle cx="68" cy="38" r="7" fill="#3B2A1D"/>
+          <circle cx="43" cy="46" r="2" fill="#1A1A1A"/><circle cx="57" cy="46" r="2" fill="#1A1A1A"/>
+          <path d="M46 52q4 3 8 0" stroke="#8A5A2B" stroke-width="2" fill="none" stroke-linecap="round"/>
+          <rect x="38" y="60" width="24" height="8" rx="3" fill="#4A90D9"/>
+          <rect x="36" y="66" width="28" height="4" rx="2" fill="#2E5F8A"/>
+          <rect x="30" y="80" width="40" height="14" rx="3" fill="#39424E"/>
+          <rect x="34" y="83" width="32" height="8" rx="2" fill="#7FB8E8"/>
+        </svg>
+        <span class="edit-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M17 3l4 4L8 20l-5 1 1-5L17 3Z"/></svg>
+        </span>
+      </span>
+      <span class="agent-text">
+        <span class="agent-name">Little Muse</span>
+        <span class="agent-status"><span id="agent-status-icon" aria-hidden="true">⏳</span> <span id="agent-status">Idle</span></span>
+      </span>
+    </button>
+    <div class="header-tags" aria-hidden="true"></div>
+  </header>
+
+  <div id="banner" role="status"></div>
+  <div id="errbox" class="err" role="alert" hidden></div>
+
+  <!-- Status panel (overlay) -->
+  <div id="status-panel" hidden role="dialog" aria-modal="true" aria-label="Status">
+    <div class="status-scrim" data-close-status></div>
+    <section class="status-card" aria-label="Agent status">
+      <div class="status-head">
+        <h2 class="tab-title">Little Muse</h2>
+        <button class="icon-btn" id="status-close" aria-label="Close status">✕</button>
+      </div>
+      <div class="seg" id="status-tabs" role="tablist" aria-label="Status sections">
+        <button role="tab" data-stab="activity" aria-selected="true" aria-label="Activity">
+          <svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>Activity</span>
+        </button>
+        <button role="tab" data-stab="approvals" aria-selected="false" aria-label="Approvals">
+          <svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span>Approvals</span>
+        </button>
+        <button role="tab" data-stab="history" aria-selected="false" aria-label="History">
+          <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.6M3 4v5h5M12 7v5l3 3"/></svg><span>History</span>
+        </button>
+        <button role="tab" data-stab="memory" aria-selected="false" aria-label="Memory">
+          <svg viewBox="0 0 24 24"><path d="M12 11a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 0a2 2 0 0 1 2 2c0 1.5-1 2.5-2 4-1-1.5-2-2.5-2-4a2 2 0 0 1 2-2Zm0 5v3"/></svg><span>Memory</span>
+        </button>
+      </div>
+      <h3 id="status-day-title">Today</h3>
+      <div id="status-list" role="tabpanel"></div>
+      <div class="status-foot small">Status is built from your real Timeline, reminders, approvals, and memory.</div>
+    </section>
+  </div>
+
+  <!-- CHAT -->
+  <section class="tab active" id="tab-chat" role="tabpanel" aria-labelledby="">
+    <h2 class="tab-title">Chat</h2>
+    <div id="chat-log" aria-live="polite"></div>
+    <div class="chat-composer">
+      <button class="icon-btn attach-btn" id="chat-attach" title="Attach an image (auto-downscaled)" aria-label="Attach image">＋</button>
+      <div class="composer-field">
+        <input type="text" id="chat-input" placeholder="Message Little Muse…" aria-label="Chat message">
+        <button class="icon-btn mic-btn" id="chat-mic" title="Voice dictation (browser speech — free)" aria-label="Voice dictation">🎤</button>
+      </div>
+      <button class="send-btn" id="chat-send" aria-label="Send message">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
+      </button>
+      <input type="file" id="chat-image" accept="image/*" hidden>
+    </div>
+    <div class="small composer-note"><span id="chat-image-note"></span> <button class="link-btn" id="chat-image-btn">📎 Image</button></div>
+  </section>
+
+  <!-- HOME -->
+  <section class="tab" id="tab-home" role="tabpanel">
+    <h2 class="tab-title">Home</h2>
     <div class="card briefing"><div id="home-briefing"><span class="loading"><span class="spinner"></span> Loading today…</span></div></div>
     <div class="home-grid">
-      <div class="card"><strong>Today</strong><div id="home-today" style="margin-top:8px"></div></div>
-      <div class="card"><strong>Needs your call</strong><div id="home-approvals" style="margin-top:8px"></div></div>
-      <div class="card"><strong>Latest feed</strong><div id="home-feed" style="margin-top:8px"></div></div>
-      <div class="card"><strong>Goals</strong><div id="home-goals" style="margin-top:8px"></div></div>
-      <div class="card"><strong>Budget</strong><div id="home-budget" style="margin-top:8px"></div></div>
-      <div class="card"><strong>Quick actions</strong>
+      <div class="card"><h3 class="card-title">Today</h3><div id="home-today" class="card-body"></div></div>
+      <div class="card"><h3 class="card-title">Needs your call</h3><div id="home-approvals" class="card-body"></div></div>
+      <div class="card"><h3 class="card-title">Latest feed</h3><div id="home-feed" class="card-body"></div></div>
+      <div class="card"><h3 class="card-title">Goals</h3><div id="home-goals" class="card-body"></div></div>
+      <div class="card"><h3 class="card-title">Budget</h3><div id="home-budget" class="card-body"></div></div>
+      <div class="card"><h3 class="card-title">Quick actions</h3>
         <div class="actions">
           <button class="go" data-go="chat">Chat</button>
           <button class="secondary" data-go="feed">Feed</button>
@@ -140,84 +185,131 @@
     </div>
   </section>
 
+  <!-- FEED -->
   <section class="tab" id="tab-feed" role="tabpanel">
-    <div class="card">
-      <strong>Daily digest</strong>
+    <h2 class="tab-title">Feed</h2>
+    <div class="card prompt-card">
+      <div class="composer-field">
+        <input type="text" id="feed-prompt" placeholder="Create a feed about my interests…" aria-label="Feed prompt">
+      </div>
       <div class="small">Built from memory, reminders, and inbox. With <code>LITTLEMUSE_WEB_SEARCH=true</code> it adds Ember web search under its own $0.25 / 4-per-day budget; with <code>EXA_API_KEY</code> set, Exa can be the source instead.</div>
-      <div class="actions"><button class="go" id="feed-gen">Generate today's digest</button><span class="small" id="feed-meta"></span></div>
-      <div id="feed-list" style="margin-top:10px"></div>
+      <div class="actions"><button class="go" id="feed-gen">Generate today’s digest</button><span class="small" id="feed-meta"></span></div>
+      <div id="feed-list" class="feed-list"></div>
     </div>
   </section>
 
+  <!-- IDEAS -->
   <section class="tab" id="tab-ideas" role="tabpanel">
-    <div class="card">
-      <strong>Ideas</strong>
-      <div class="small">From the agent — memory plus your reminders. Accept turns one into a task, reminder, or approval; dismiss hides it.</div>
-      <div id="idea-list" style="margin-top:10px"></div>
+    <h2 class="tab-title">Ideas</h2>
+    <div class="ideas-suggest" role="list" aria-label="Suggested starters">
+      <div class="idea-hero" role="listitem">
+        <span class="idea-emoji" aria-hidden="true">🎂</span>
+        <div><strong>I can line up a birthday plan</strong><span class="small">Tell me who and when — I’ll pull options together for you to approve.</span></div>
+      </div>
+      <div class="idea-hero" role="listitem">
+        <span class="idea-emoji" aria-hidden="true">🧾</span>
+        <div><strong>I can track costs in a ledger</strong><span class="small">I pull replies from email and hand you a running ledger.</span></div>
+      </div>
+      <div class="idea-hero" role="listitem">
+        <span class="idea-emoji" aria-hidden="true">🗓️</span>
+        <div><strong>I can block focus time</strong><span class="small">I match open promises against your calendar and draft time blocks.</span></div>
+      </div>
     </div>
     <div class="card">
-      <strong>New idea</strong>
+      <h3 class="card-title"><span class="dot dot-blue" aria-hidden="true"></span> Your ideas</h3>
+      <div class="small">From the agent — memory plus your reminders. Accept turns one into a task, reminder, or approval; dismiss hides it.</div>
+      <div id="idea-list" class="idea-list"></div>
+    </div>
+    <div class="card">
+      <h3 class="card-title">New idea</h3>
       <div class="row"><input type="text" id="idea-title" placeholder="e.g. Batch Saturday breakfasts"></div>
       <div class="row"><input type="text" id="idea-body" placeholder="Why it helps…"></div>
       <div class="row"><select id="idea-kind"><option value="reminder">Reminder</option><option value="task">Task</option><option value="approval">Approval</option><option value="memory">Memory</option></select><button class="go" id="idea-add">Add</button></div>
     </div>
+    <h3 class="section-label">Try asking</h3>
+    <div class="tiles" role="list" aria-label="Example requests">
+      <button class="tile" data-idea-tile role="listitem"><span class="tile-emoji" aria-hidden="true">🍝</span><span>Plan a family meal week</span></button>
+      <button class="tile" data-idea-tile role="listitem"><span class="tile-emoji" aria-hidden="true">✈️</span><span>Track flight prices</span></button>
+      <button class="tile" data-idea-tile role="listitem"><span class="tile-emoji" aria-hidden="true">🏠</span><span>Household task list</span></button>
+      <button class="tile" data-idea-tile role="listitem"><span class="tile-emoji" aria-hidden="true">🎉</span><span>Party planner</span></button>
+      <button class="tile" data-idea-tile role="listitem"><span class="tile-emoji" aria-hidden="true">💰</span><span>Budget check-in</span></button>
+      <button class="tile" data-idea-tile role="listitem"><span class="tile-emoji" aria-hidden="true">📚</span><span>Reading list tracker</span></button>
+      <button class="tile" data-idea-tile role="listitem"><span class="tile-emoji" aria-hidden="true">⛹️</span><span>Sleep routine plan</span></button>
+      <button class="tile" data-idea-tile role="listitem"><span class="tile-emoji" aria-hidden="true">🏃</span><span>Training plan</span></button>
+    </div>
   </section>
 
+  <!-- GOALS -->
   <section class="tab" id="tab-goals" role="tabpanel">
+    <h2 class="tab-title">Goals</h2>
     <div class="card">
-      <strong>Goals</strong>
-      <div id="goal-list" style="margin-top:10px"></div>
-    </div>
-    <div class="card">
-      <strong>New goal</strong>
+      <div id="goal-list"></div>
+      <div class="sep"></div>
+      <h3 class="card-title">New goal</h3>
       <div class="row"><input type="text" id="goal-title" placeholder="Goal title"></div>
       <div class="row"><input type="text" id="goal-desc" placeholder="Optional description"></div>
       <div class="row"><button class="go" id="goal-add">Add goal</button><span class="small">Weekly check-ins summarize progress in the Timeline.</span></div>
     </div>
   </section>
 
-  <section class="tab" id="tab-chat" role="tabpanel">
-    <div class="chatwrap">
+  <!-- LIBRARY (Artifacts + Media/Files) -->
+  <section class="tab" id="tab-library" role="tabpanel">
+    <h2 class="tab-title">Library</h2>
+    <div class="seg" id="lib-seg" role="tablist" aria-label="Library sections">
+      <button role="tab" data-lib="artifacts" aria-selected="true">Artifacts</button>
+      <button role="tab" data-lib="media" aria-selected="false">Media</button>
+    </div>
+    <div id="lib-artifacts">
       <div class="card">
-        <strong>Chats</strong>
-        <ul class="chatlist" id="chat-list" style="margin-top:8px; list-style:none; padding:0"></ul>
-        <div class="row"><input type="text" id="chat-new-name" placeholder="New chat name…"><button class="go" id="chat-add">＋</button></div>
-        <div class="row">
-          <button class="secondary" id="chat-rename">Rename</button>
-          <button class="secondary" id="chat-archive">Archive</button>
-        </div>
+        <h3 class="card-title">New artifact</h3>
+        <div class="small">The model writes a JSON outline; local code renders the file (DOCX / PDF / XLSX / PPTX / HTML Page).</div>
+        <div class="row"><input type="text" id="art-title" placeholder="Title"></div>
+        <div class="row"><select id="art-kind">
+          <option value="pdf">PDF</option><option value="docx">DOCX</option>
+          <option value="xlsx">XLSX</option><option value="pptx">PPTX</option>
+          <option value="html">HTML Page (private)</option>
+        </select></div>
+        <div class="row"><textarea id="art-prompt" rows="3" placeholder="What should the document say?"></textarea></div>
+        <div class="row"><button class="go" id="art-create">Create artifact</button></div>
       </div>
-      <div>
-        <div id="chat-log" class="card">
-          <div class="msg bot">Hi, I am Little Muse. I run on a $10 budget — every answer shows its cost receipt below it. Try asking about Mia, or type &quot;remember I like oat milk&quot;, or &quot;remind me to pick up the cake&quot;.</div>
-        </div>
-        <div class="row">
-          <input type="text" id="chat-input" placeholder="Ask about the household…" aria-label="Chat message">
-          <button class="go" id="chat-send">Send</button>
-          <button class="secondary" id="chat-image-btn" title="Attach an image (auto-downscaled)">📎 Image</button>
-          <button class="secondary" id="chat-mic" title="Voice dictation (browser speech — free)">🎤 Mic</button>
-          <input type="file" id="chat-image" accept="image/*" hidden>
-        </div>
-        <div class="small" id="chat-image-note"></div>
+      <div class="card">
+        <h3 class="card-title">Created</h3>
+        <div id="art-list" class="lib-list"></div>
+        <div id="art-preview" class="lib-list"></div>
+      </div>
+    </div>
+    <div id="lib-media" hidden>
+      <div class="card">
+        <h3 class="card-title">Ask my files</h3>
+        <div class="small">Upload PDF / DOCX / TXT / MD. Answers cite file + chunk (local BM25).</div>
+        <div class="row"><input type="file" id="file-upload" accept=".pdf,.docx,.txt,.md">
+        <button class="go" id="file-upload-btn">Upload</button></div>
+        <div class="small" id="file-msg"></div>
+        <div id="file-lib-list" class="lib-list"></div>
+        <div class="row"><input type="text" id="file-q" placeholder="Search my files…"><button class="go" id="file-search-btn">Search</button></div>
+        <div id="file-results" class="lib-list"></div>
       </div>
     </div>
   </section>
 
+  <!-- TIMELINE -->
   <section class="tab" id="tab-timeline" role="tabpanel">
+    <h2 class="tab-title">Timeline</h2>
     <div class="card">
-      <strong>Timeline</strong>
       <div class="actions">
         <button class="go" id="tl-checkpoint">Snapshot data</button>
         <button class="secondary" id="tl-undo">Undo last change</button>
       </div>
       <div class="small" id="tl-status" style="margin-top:8px"></div>
-      <div id="tl-events" style="margin-top:10px"></div>
+      <div id="tl-events" class="tl-events"></div>
     </div>
   </section>
 
+  <!-- REMINDERS -->
   <section class="tab" id="tab-reminders" role="tabpanel">
+    <h2 class="tab-title">Reminders</h2>
     <div class="card">
-      <strong>New reminder / task / automation</strong>
+      <h3 class="card-title">New reminder / task / automation</h3>
       <div class="row"><input type="text" id="rem-title" placeholder="Title (e.g. Pick up the cake)"></div>
       <div class="row"><input type="text" id="rem-body" placeholder="Message or automation prompt"></div>
       <div class="row">
@@ -240,27 +332,29 @@
       <div class="row"><button class="go" id="rem-create">Create</button></div>
     </div>
     <div class="card">
-      <strong>Reminders, tasks &amp; automations</strong>
-      <div id="rem-list" style="margin-top:10px"></div>
+      <h3 class="card-title"><span class="dot dot-green" aria-hidden="true"></span> Active</h3>
+      <div id="rem-list"></div>
     </div>
     <div class="card">
-      <strong>Recent deliveries</strong>
-      <div id="rem-deliveries" style="margin-top:10px"></div>
+      <h3 class="card-title">Recent deliveries</h3>
+      <div id="rem-deliveries"></div>
     </div>
   </section>
 
+  <!-- INBOX -->
   <section class="tab" id="tab-inbox" role="tabpanel">
+    <h2 class="tab-title">Inbox</h2>
     <div class="card">
-      <strong>Demo inbox (fictional — the Lin family)</strong>
-      <div id="inbox-list" style="margin-top:10px"></div>
+      <h3 class="card-title">Demo inbox (fictional — the Lin family)</h3>
+      <div id="inbox-list"></div>
     </div>
-    <div class="card">
-      <strong>Approval queue</strong>
+    <div class="card approval-queue">
+      <h3 class="card-title"><span class="dot dot-blue" aria-hidden="true"></span> Approval queue</h3>
       <div class="small">Nothing leaves the app or changes data without approval. Edit, approve, or decline each proposal below.</div>
-      <div id="approval-list" style="margin-top:10px"></div>
+      <div id="approval-list"></div>
     </div>
     <div class="card">
-      <strong>Propose an action</strong>
+      <h3 class="card-title">Propose an action</h3>
       <div class="row"><select id="ap-kind">
         <option value="email_draft">Email draft</option>
         <option value="reminder">Reminder</option>
@@ -273,61 +367,50 @@
       <div class="row"><button class="go" id="ap-propose">Propose</button></div>
     </div>
     <div class="card">
-      <strong>Outbox (demo mode: nothing is really sent)</strong>
-      <div id="outbox-list" style="margin-top:10px"></div>
+      <h3 class="card-title">Outbox (demo mode: nothing is really sent)</h3>
+      <div id="outbox-list"></div>
     </div>
   </section>
 
+  <!-- MEMORY -->
   <section class="tab" id="tab-memory" role="tabpanel">
+    <h2 class="tab-title">Memory</h2>
     <div class="mem">
       <div class="card">
-        <strong>Files</strong>
-        <ul id="file-list" style="margin-top:8px"></ul>
+        <h3 class="card-title">Files</h3>
+        <ul id="file-list" class="file-list"></ul>
       </div>
       <div class="card">
-        <div class="row" style="margin-top:0">
+        <div class="row no-top">
           <input type="text" id="mem-q" placeholder="Search memory…" aria-label="Search memory">
           <button class="go" id="mem-search">Search</button>
         </div>
-        <div id="mem-results" style="margin-top:10px"></div>
-        <pre id="mem-view"></pre>
+        <div id="mem-results" class="mem-results"></div>
+        <pre id="mem-view" class="mem-view"></pre>
       </div>
     </div>
     <div class="card">
-      <strong>Remember a fact</strong>
+      <h3 class="card-title">Remember a fact</h3>
       <div class="row"><input type="text" id="fact-input" placeholder="e.g. Mia loves bananas"><button class="go" id="fact-save">Save</button></div>
     </div>
     <div class="card">
-      <strong>Write a memory file</strong>
+      <h3 class="card-title">Write a memory file</h3>
       <div class="row"><input type="text" id="wf-path" placeholder="topics/note.md"></div>
       <div class="row"><textarea id="wf-content" rows="3" placeholder="Markdown content…"></textarea></div>
       <div class="row"><button class="go" id="wf-save">Write file</button></div>
     </div>
   </section>
 
-  <section class="tab" id="tab-budget" role="tabpanel">
-    <div class="card">
-      <div class="big" id="b-spent">…</div>
-      <div id="b-remain"></div>
-      <div class="bar"><div id="b-bar" style="width:0%"></div></div>
-      <div id="b-detail"></div>
-    </div>
-    <div class="card"><strong>Per-feature spend</strong><div id="b-features"></div></div>
-    <div class="card"><strong>Per-bucket spend</strong><div id="b-buckets"></div></div>
-    <div class="card"><strong>Recent calls</strong><div id="b-recent"></div></div>
-    <div class="card">
-      <button class="go" id="b-reset">Reset ledger (demo)</button>
-    </div>
-  </section>
-
+  <!-- SKILLS -->
   <section class="tab" id="tab-skills" role="tabpanel">
+    <h2 class="tab-title">Skills</h2>
     <div class="card">
-      <strong>Skills (Markdown playbooks)</strong>
+      <h3 class="card-title">Skills (Markdown playbooks)</h3>
       <div class="small">Built-ins ship with the app; the router picks one by its triggers. Edit or create your own — front matter needs name, description, triggers.</div>
-      <div id="skill-list" style="margin-top:10px"></div>
+      <div id="skill-list" class="skill-list"></div>
     </div>
     <div class="card">
-      <strong>Edit / create a skill</strong>
+      <h3 class="card-title">Edit / create a skill</h3>
       <div class="row"><textarea id="skill-editor" rows="10" placeholder="---&#10;name: my-skill&#10;description: What it does.&#10;triggers: [phrase one, phrase two]&#10;---&#10;&#10;Playbook body…"></textarea></div>
       <div class="row">
         <button class="go" id="skill-save">Save skill</button>
@@ -337,732 +420,73 @@
     </div>
   </section>
 
-  <section class="tab" id="tab-artifacts" role="tabpanel">
+  <!-- BUDGET -->
+  <section class="tab" id="tab-budget" role="tabpanel">
+    <h2 class="tab-title">Budget</h2>
     <div class="card">
-      <strong>New artifact</strong>
-      <div class="small">The model writes a JSON outline; local code renders the file (DOCX / PDF / XLSX / PPTX / HTML Page).</div>
-      <div class="row"><input type="text" id="art-title" placeholder="Title"></div>
-      <div class="row"><select id="art-kind">
-        <option value="pdf">PDF</option><option value="docx">DOCX</option>
-        <option value="xlsx">XLSX</option><option value="pptx">PPTX</option>
-        <option value="html">HTML Page (private)</option>
-      </select></div>
-      <div class="row"><textarea id="art-prompt" rows="3" placeholder="What should the document say?"></textarea></div>
-      <div class="row"><button class="go" id="art-create">Create artifact</button></div>
+      <div class="big" id="b-spent">…</div>
+      <div id="b-remain"></div>
+      <div class="bar" role="progressbar" aria-label="Budget used"><div id="b-bar" style="width:0%"></div></div>
+      <div id="b-detail"></div>
     </div>
-    <div class="card">
-      <strong>Artifacts</strong>
-      <div id="art-list" style="margin-top:10px"></div>
-      <div id="art-preview" style="margin-top:10px"></div>
-    </div>
+    <div class="card"><h3 class="card-title">Per-feature spend</h3><div id="b-features"></div></div>
+    <div class="card"><h3 class="card-title">Per-bucket spend</h3><div id="b-buckets"></div></div>
+    <div class="card"><h3 class="card-title">Recent calls</h3><div id="b-recent"></div></div>
+    <div class="card"><button class="go" id="b-reset">Reset ledger (demo)</button></div>
   </section>
 
-  <section class="tab" id="tab-files" role="tabpanel">
-    <div class="card">
-      <strong>Ask my files</strong>
-      <div class="small">Upload PDF / DOCX / TXT / MD. Answers cite file + chunk (local BM25).</div>
-      <div class="row"><input type="file" id="file-upload" accept=".pdf,.docx,.txt,.md">
-      <button class="go" id="file-upload-btn">Upload</button></div>
-      <div class="small" id="file-msg"></div>
-      <div id="file-list" style="margin-top:10px"></div>
-      <div class="row"><input type="text" id="file-q" placeholder="Search my files…"><button class="go" id="file-search-btn">Search</button></div>
-      <div id="file-results" style="margin-top:10px"></div>
-    </div>
-  </section>
-
+  <!-- SETTINGS -->
   <section class="tab" id="tab-settings" role="tabpanel">
-    <div class="card">
-      <strong>Budget gauge</strong>
-      <div id="set-budget" style="margin-top:8px">Loading…</div>
+    <h2 class="tab-title">Settings</h2>
+    <div class="card settings-hero">
+      <h3 class="card-title">Budget</h3>
+      <div id="set-budget">Loading…</div>
       <div class="small">Full breakdown in the <a href="#" data-go="budget">Budget</a> tab. At 80% spent the app goes terse; at 100% it is read-only.</div>
     </div>
     <div class="card">
-      <strong>Connectors</strong>
+      <h3 class="card-title">Connectors</h3>
       <div class="small">All optional and off by default. Key presence is shown as yes/no — key values are never displayed.</div>
-      <div id="conn-list" style="margin-top:10px"></div>
+      <div id="conn-list" class="ios-list"></div>
     </div>
     <div class="card">
-      <strong>Feed search</strong>
+      <h3 class="card-title">Budget details</h3>
+      <div id="set-budget-detail" class="ios-list small">Open the Budget tab for per-feature and per-bucket spend.</div>
+    </div>
+    <div class="card">
+      <h3 class="card-title">Data controls</h3>
+      <div class="small">Snapshots protect your data. Take one before big changes, or undo the last one.</div>
+      <div class="actions">
+        <button class="go" id="set-checkpoint">Snapshot data</button>
+        <button class="secondary" id="set-undo">Undo last change</button>
+        <span class="small" id="set-tl-status"></span>
+      </div>
+      <div class="actions">
+        <button class="secondary" id="set-consol">Run consolidation now</button>
+        <span class="small" id="set-consol-msg"></span>
+      </div>
+      <div class="small">Consolidation reads today’s daily note and proposes merge / update / forget edits as approval cards — nothing changes without your OK.</div>
+    </div>
+    <div class="card">
+      <h3 class="card-title">Appearance</h3>
+      <div class="seg seg-sm" id="theme-seg" role="radiogroup" aria-label="Appearance">
+        <button role="radio" data-theme="light" aria-checked="true">Light</button>
+        <button role="radio" data-theme="dark" aria-checked="false">Dark</button>
+        <button role="radio" data-theme="auto" aria-checked="false">Auto</button>
+      </div>
+      <div class="small">Follows your system by default. Dark mode uses #000 / #1C1C1E surfaces.</div>
+    </div>
+    <div class="card">
+      <h3 class="card-title">Feed search</h3>
       <div class="small">Enable with <code>LITTLEMUSE_WEB_SEARCH=true</code> (Ember web search, $0.25 total / 4 queries a day) or set <code>EXA_API_KEY</code> to use Exa as the source. Otherwise the feed is local and free.</div>
     </div>
     <div class="card">
-      <strong>Memory consolidation</strong>
-      <div class="small">A nightly job reads today's daily note and proposes merge / update / forget edits as approval cards — nothing changes without your OK.</div>
-      <div class="actions"><button class="secondary" id="set-consol">Run consolidation now</button><span class="small" id="set-consol-msg"></span></div>
-    </div>
-    <div class="card">
-      <strong>Voice</strong>
-      <div class="small">Dictation uses your browser's free Web Speech API (🎤 in Chat). The optional Vocal Bridge adapter (VOCAL_BRIDGE_API_KEY) is off unless configured.</div>
+      <h3 class="card-title">Voice</h3>
+      <div class="small">Dictation uses your browser’s free Web Speech API (🎤 in Chat). The optional Vocal Bridge adapter (VOCAL_BRIDGE_API_KEY) is off unless configured.</div>
     </div>
   </section>
 </main>
-<script>
-const $ = (s) => document.querySelector(s);
-const fmt = (n) => "$" + Number(n).toFixed(4);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-async function api(path, opts) {
-  let res;
-  try { res = await fetch(path, opts || {}); }
-  catch (e) { showErr("Network error: " + e); throw e; }
-  let data;
-  try { data = await res.json(); }
-  catch (e) { showErr("Unexpected response from the server."); throw e; }
-  if (data && data.error && !res.ok) showErr(data.error);
-  return data;
-}
-async function post(path, body) {
-  return await api(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
-}
-function showErr(msg) {
-  const box = $("#errbox");
-  if (!msg) { box.style.display = "none"; box.textContent = ""; return; }
-  box.style.display = "block"; box.textContent = msg;
-}
-function setBusy(btn, busy, label) {
-  if (!btn) return;
-  btn.disabled = busy;
-  btn.innerHTML = busy ? '<span class="spinner"></span> ' + (label || "Loading…") : (btn.dataset.label || btn.textContent);
-}
-document.querySelectorAll("button.go, button.secondary").forEach(b => { b.dataset.label = b.textContent; });
-function showTab(name) {
-  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
-  document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
-  showErr();
-  if (name === "home") loadHome();
-  if (name === "feed") loadFeed();
-  if (name === "ideas") loadIdeas();
-  if (name === "goals") loadGoals();
-  if (name === "budget") loadBudget();
-  if (name === "memory") loadFiles();
-  if (name === "chat") loadChats();
-  if (name === "timeline") loadTimeline();
-  if (name === "reminders") loadReminders();
-  if (name === "inbox") loadInbox();
-  if (name === "skills") loadSkills();
-  if (name === "artifacts") loadArtifacts();
-  if (name === "files") loadFilesTab();
-  if (name === "settings") loadSettingsTab();
-}
-document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
-document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", (e) => { e.preventDefault(); showTab(b.dataset.go); }));
-
-async function refreshHeader() {
-  let b;
-  try { b = await api("/api/budget"); }
-  catch (e) { return {mode: "unknown", spent: 0, hard_stop: 0, readonly: false, terse: false}; }
-  $("#mode-tag").textContent = "mode: " + b.mode;
-  $("#mode-tag").className = "tag mode " + (b.mode === "readonly" ? "readonly" : b.mode === "terse" ? "terse" : "");
-  $("#spend-tag").textContent = "spent " + fmt(b.spent) + " of " + fmt(b.hard_stop);
-  const banner = $("#banner");
-  if (b.readonly) {
-    banner.style.display = "block";
-    banner.textContent = "Read-only mode — 100% of the budget is spent, so model calls are paused. Memory, reminders, and the budget page still work; chat will show the friendly refusal message.";
-  } else if (b.terse) {
-    banner.style.display = "block";
-    banner.textContent = "Terse mode — 80% of the budget is spent, so answers are short. Reset the ledger from the Budget tab to keep going.";
-  } else banner.style.display = "none";
-  return b;
-}
-
-/* ---- home / feed / ideas / goals (M4) ---- */
-async function loadHome() {
-  const box = $("#home-briefing");
-  box.innerHTML = '<span class="loading"><span class="spinner"></span> Loading today…</span>';
-  let d;
-  try { d = await api("/api/home"); }
-  catch (e) { box.innerHTML = ""; return; }
-  box.textContent = (d.briefing && d.briefing.text) || "A quiet household day.";
-  const today = $("#home-today");
-  const due = d.due_now || d.due_today || [];
-  today.innerHTML = due.length
-    ? due.map(i => `<div>• ${esc(i.title)} <span class="small">${esc(i.kind)}</span></div>`).join("")
-    : '<div class="empty">Nothing due — enjoy the quiet.</div>';
-  $("#home-approvals").innerHTML = d.approvals && d.approvals.pending_count
-    ? `${d.approvals.pending_count} waiting in the <a href="#" data-go="inbox">Inbox</a>`
-    : '<div class="empty">No approvals waiting.</div>';
-  $("#home-feed").innerHTML = (d.feed || []).length
-    ? d.feed.slice(0, 3).map(f => `<div>• ${esc(f.title)}</div>`).join("")
-    : '<div class="empty">No feed yet — generate one in the Feed tab.</div>';
-  $("#home-goals").innerHTML = (d.goals || []).length
-    ? d.goals.map(g => `<div>• ${esc(g.title)} — ${g.progress}%</div><div class="goalbar"><div style="width:${g.progress}%"></div></div>`).join("")
-    : '<div class="empty">No goals yet.</div>';
-  const b = d.budget || {};
-  const pct = b.hard_stop ? Math.min(100, 100 * b.spent / b.hard_stop).toFixed(1) : "0";
-  $("#home-budget").innerHTML =
-    `<div>${fmt(b.spent || 0)} spent · ${fmt(b.remaining || 0)} left · mode ${esc(b.mode || "")}</div>` +
-    `<div class="bar"><div style="width:${pct}%"></div></div>` +
-    `<div class="small">Runway: ${b.projected_days != null ? Math.round(b.projected_days) + " days" : "—"} · Cache ${Number(b.cache_hit_pct || 0).toFixed(0)}%</div>`;
-  document.querySelectorAll("#tab-home [data-go]").forEach(el => el.addEventListener("click", (e) => { e.preventDefault(); showTab(el.dataset.go); }));
-}
-async function loadFeed() {
-  const d = await api("/api/feed");
-  const box = $("#feed-list"); box.innerHTML = "";
-  const items = d.items || [];
-  if (!items.length) { box.innerHTML = '<div class="empty">No feed yet — tap Generate to build today’s digest.</div>'; return; }
-  items.forEach(f => {
-    const div = document.createElement("div");
-    div.innerHTML = `<strong>${esc(f.title)}</strong> <span class="pill">${esc(f.source)}</span><br><span class="small">${esc(f.body || "")}</span>`;
-    box.appendChild(div);
-  });
-  $("#feed-meta").textContent = items.length + " items";
-}
-$("#feed-gen").addEventListener("click", async (e) => {
-  const btn = e.currentTarget; setBusy(btn, true, "Generating…");
-  try { await post("/api/feed/generate"); await loadFeed(); }
-  finally { setBusy(btn, false); }
-});
-async function loadIdeas(btn) {
-  const d = await api("/api/ideas");
-  const box = $("#idea-list"); box.innerHTML = "";
-  const open = (d.ideas || []).filter(i => i.status === "open");
-  const done = (d.ideas || []).filter(i => i.status !== "open");
-  if (!open.length && !done.length) { box.innerHTML = '<div class="empty">No ideas yet — the agent will suggest some from memory.</div>'; return; }
-  if (!open.length) box.innerHTML = '<div class="empty">No open ideas — later ones appear below.</div>';
-  open.forEach(i => {
-    const div = document.createElement("div");
-    div.innerHTML = `<strong>${esc(i.title)}</strong> <span class="pill">${esc(i.kind)}</span><br>${esc(i.body || "")}`;
-    const actions = document.createElement("div"); actions.className = "actions";
-    const ok = document.createElement("button"); ok.className = "go"; ok.textContent = "Accept";
-    ok.addEventListener("click", async () => { const r = await post(`/api/ideas/${i.id}/accept`); if (r.error) showErr(r.error); loadIdeas(); refreshHeader(); });
-    const no = document.createElement("button"); no.className = "secondary"; no.textContent = "Dismiss";
-    no.addEventListener("click", async () => { await post(`/api/ideas/${i.id}/dismiss`); loadIdeas(); });
-    actions.append(ok, no); div.appendChild(actions);
-    box.appendChild(div);
-  });
-  done.forEach(i => {
-    const div = document.createElement("div"); div.className = "small";
-    div.textContent = `${i.status === "accepted" ? "✓" : "✕"} ${i.title}`;
-    box.appendChild(div);
-  });
-}
-$("#idea-add").addEventListener("click", async () => {
-  const title = $("#idea-title").value.trim(); if (!title) return;
-  const r = await post("/api/ideas", {title, body: $("#idea-body").value.trim(), kind: $("#idea-kind").value, payload: {title}});
-  if (r.error) { showErr(r.error); return; }
-  $("#idea-title").value = ""; $("#idea-body").value = ""; loadIdeas();
-});
-async function loadGoals() {
-  const d = await api("/api/goals");
-  const box = $("#goal-list"); box.innerHTML = "";
-  const goals = d.goals || [];
-  if (!goals.length) { box.innerHTML = '<div class="empty">No goals yet — set one below.</div>'; return; }
-  goals.forEach(g => {
-    const div = document.createElement("div");
-    div.innerHTML = `<strong>${esc(g.title)}</strong> — ${g.progress}% <span class="pill">${esc(g.status)}</span>` +
-      `<div class="goalbar"><div style="width:${g.progress}%"></div></div>`;
-    (g.milestones || []).forEach(m => {
-      const row = document.createElement("div");
-      row.innerHTML = `${m.done ? "✓" : "○"} ${esc(m.title)} `;
-      const b = document.createElement("button");
-      b.className = "secondary"; b.textContent = m.done ? "Reopen" : "Done";
-      b.addEventListener("click", async () => {
-        if (m.done) await post(`/api/goals/${g.id}/milestones/${m.id}/reopen`);
-        else await post(`/api/goals/${g.id}/milestones/${m.id}/done`);
-        loadGoals();
-      });
-      row.appendChild(b); div.appendChild(row);
-    });
-    const addRow = document.createElement("div"); addRow.className = "row";
-    const inp = document.createElement("input"); inp.type = "text"; inp.placeholder = "Milestone…";
-    const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Add";
-    btn.addEventListener("click", async () => { if (!inp.value.trim()) return; await post(`/api/goals/${g.id}/milestones`, {title: inp.value.trim()}); loadGoals(); });
-    addRow.append(inp, btn); div.appendChild(addRow);
-    box.appendChild(div);
-  });
-}
-$("#goal-add").addEventListener("click", async () => {
-  const title = $("#goal-title").value.trim(); if (!title) return;
-  const r = await post("/api/goals", {title, description: $("#goal-desc").value.trim(), progress: 0});
-  if (r.error) { showErr(r.error); return; }
-  $("#goal-title").value = ""; $("#goal-desc").value = ""; loadGoals();
-});
-
-/* ---- chats ---- */
-let currentChat = null;
-async function loadChats() {
-  const data = await api("/api/chats");
-  const ul = $("#chat-list"); ul.innerHTML = "";
-  (data.chats || []).forEach(c => {
-    const li = document.createElement("li");
-    li.textContent = c.name + (c.is_main ? " (main)" : "");
-    if (c.id === currentChat) li.className = "active";
-    li.addEventListener("click", () => { currentChat = c.id; loadChats(); loadChatMessages(); });
-    ul.appendChild(li);
-  });
-  if (currentChat == null && data.chats && data.chats.length) {
-    currentChat = data.chats[0].id;
-  }
-}
-async function loadChatMessages() {
-  if (currentChat == null) return;
-  const d = await api("/api/chats/" + currentChat);
-  const log = $("#chat-log"); log.innerHTML = "";
-  (d.messages || []).forEach(m => addMsg(m.content, m.role === "user" ? "user" : "bot"));
-  if (d.chat && d.chat.summary) {
-    const s = document.createElement("div"); s.className = "small";
-    s.textContent = "Earlier turns summarized: " + d.chat.summary;
-    log.appendChild(s);
-  }
-}
-$("#chat-add").addEventListener("click", async () => {
-  const name = $("#chat-new-name").value.trim() || "Untitled chat";
-  const c = await post("/api/chats", {name});
-  currentChat = c.id; $("#chat-new-name").value = "";
-  loadChats(); loadChatMessages();
-});
-$("#chat-rename").addEventListener("click", async () => {
-  if (currentChat == null) return;
-  const name = prompt("New name for this chat:");
-  if (!name || !name.trim()) return;
-  await post(`/api/chats/${currentChat}/rename`, {name: name.trim()});
-  loadChats();
-});
-$("#chat-archive").addEventListener("click", async () => {
-  if (currentChat == null) return;
-  await post(`/api/chats/${currentChat}/archive`);
-  currentChat = null; $("#chat-log").innerHTML = "";
-  loadChats();
-});
-function addMsg(text, who, receipt) {
-  const log = $("#chat-log");
-  const div = document.createElement("div");
-  div.className = "msg " + who;
-  div.textContent = text;
-  if (receipt) {
-    const r = document.createElement("div");
-    r.className = "receipt";
-    r.textContent = receipt;
-    div.appendChild(r);
-  }
-  log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
-  return div;
-}
-let pendingImage = null;
-$("#chat-image-btn").addEventListener("click", () => $("#chat-image").click());
-$("#chat-image").addEventListener("change", (e) => {
-  const f = e.target.files[0];
-  if (!f) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    pendingImage = reader.result;
-    $("#chat-image-note").textContent = "Attached: " + f.name + " (will be downscaled before sending).";
-  };
-  reader.readAsDataURL(f);
-});
-/* Voice dictation: browser Web Speech API (free, no server cost). */
-let recognition = null;
-$("#chat-mic").addEventListener("click", () => {
-  const btn = $("#chat-mic");
-  if (recognition) { recognition.stop(); recognition = null; btn.textContent = "🎤 Mic"; return; }
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { alert("Voice dictation is not supported in this browser — type instead."); return; }
-  recognition = new SR();
-  recognition.lang = "en-US";
-  recognition.continuous = false;
-  recognition.interimResults = false;
-  recognition.onresult = (event) => {
-    $("#chat-input").value = event.results[0][0].transcript;
-  };
-  recognition.onend = () => { recognition = null; btn.textContent = "🎤 Mic"; };
-  btn.textContent = "🛑…";
-  recognition.start();
-});
-async function sendChat() {
-  const input = $("#chat-input"), btn = $("#chat-send");
-  const message = input.value.trim();
-  if ((!message && !pendingImage) || btn.disabled) return;
-  if (currentChat == null) { await loadChats(); }
-  if (currentChat == null) { addMsg("Create a chat first.", "bot"); return; }
-  input.value = ""; btn.disabled = true; btn.textContent = "…";
-  addMsg(message + (pendingImage ? " + image" : ""), "user");
-  const workersDiv = document.createElement("div");
-  workersDiv.className = "small";
-  $("#chat-log").appendChild(workersDiv);
-  const botDiv = addMsg("", "bot");
-  let streamText = "";
-  const image = pendingImage;
-  pendingImage = null;
-  $("#chat-image-note").textContent = "";
-  try {
-    const res = await fetch(`/api/chats/${currentChat}/stream`, {
-      method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({message, image})
-    });
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = "";
-    while (true) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value);
-      let idx;
-      while ((idx = buf.indexOf("\n\n")) >= 0) {
-        const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
-        if (!line.startsWith("data:")) continue;
-        const evt = JSON.parse(line.slice(5));
-        if (evt.type === "delta") { streamText += evt.text; botDiv.firstChild.textContent = streamText || "..."; }
-        if (evt.type === "worker") {
-          const line2 = document.createElement("div");
-          line2.textContent = "⛏ worker " + evt.index + ": " + evt.status + (evt.task ? " — " + evt.task : "");
-          workersDiv.appendChild(line2);
-        }
-        if (evt.type === "error") { streamText = evt.message; botDiv.firstChild.textContent = evt.message; }
-        if (evt.type === "done" && evt.result) {
-          const d = evt.result; const u = d.usage || {};
-          const pct = d.cache_hit_pct != null ? d.cache_hit_pct : 0;
-          let receipt = fmt(d.cost_usd) + " · " + pct.toFixed(0) + "% cached · "
-            + (u.input_tokens != null ? (u.input_tokens + " in / " + u.output_tokens + " out") : "")
-            + " · mode " + d.mode;
-          let r = document.createElement("div"); r.className = "receipt"; r.textContent = receipt;
-          botDiv.appendChild(r);
-        }
-      }
-    }
-  } catch (e) { botDiv.firstChild.textContent = "Network error: " + e; }
-  btn.disabled = false; btn.textContent = "Send";
-  refreshHeader();
-}
-$("#chat-send").addEventListener("click", sendChat);
-$("#chat-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
-
-/* ---- timeline ---- */
-async function loadTimeline() {
-  const d = await api("/api/timeline");
-  const box = $("#tl-events"); box.innerHTML = "";
-  (d.events || []).forEach(e => {
-    const div = document.createElement("div");
-    div.textContent = new Date(e.ts * 1000).toISOString().slice(0, 19).replace("T", " ")
-      + " · " + e.kind + " · " + e.summary;
-    box.appendChild(div);
-  });
-  const c = d.checkpoint;
-  $("#tl-status").textContent = c
-    ? `Latest checkpoint #${c.id}: ${c.label} (${new Date(c.ts * 1000).toISOString().slice(0,19)})`
-    : "No checkpoints yet.";
-}
-$("#tl-checkpoint").addEventListener("click", async () => {
-  await post("/api/timeline/checkpoint"); loadTimeline();
-});
-$("#tl-undo").addEventListener("click", async () => {
-  const d = await post("/api/timeline/undo");
-  $("#tl-status").textContent = d.error ? d.error : `Restored checkpoint #${d.restored.id}.`;
-  loadTimeline();
-});
-
-/* ---- reminders ---- */
-async function loadReminders() {
-  await post("/api/schedule/tick");
-  const d = await api("/api/reminders");
-  const box = $("#rem-list"); box.innerHTML = "";
-  const rows = (await api("/api/schedule")).items || [];
-  rows.forEach(i => {
-    const div = document.createElement("div");
-    div.innerHTML = esc(`#${i.id} [${i.kind}/${i.schedule_kind}] ${i.title}`)
-      + `<span class="pill">${i.status}</span>`
-      + `<span class="pill">next ${new Date(i.next_run * 1000).toISOString().slice(0,16).replace("T"," ")}</span>`;
-    if (i.status === "active") {
-      const b = document.createElement("button");
-      b.className = "secondary"; b.textContent = "Cancel";
-      b.addEventListener("click", async () => { await post(`/api/schedule/${i.id}/cancel`); loadReminders(); });
-      div.appendChild(b);
-    }
-    box.appendChild(div);
-  });
-  const db = $("#rem-deliveries"); db.innerHTML = "";
-  (d.deliveries || []).forEach(x => {
-    const div = document.createElement("div");
-    div.textContent = `${new Date(x.ts * 1000).toISOString().slice(0,19).replace("T"," ")} · ${x.kind} · ${x.title} · ${x.note || ""}`;
-    if (x.late) { const p = document.createElement("span"); p.className = "pill late"; p.textContent = "late"; div.appendChild(p); }
-    db.appendChild(div);
-  });
-}
-$("#rem-create").addEventListener("click", async () => {
-  const sched = $("#rem-sched").value;
-  const when = $("#rem-when").value;
-  const body = {
-    kind: $("#rem-kind").value,
-    title: $("#rem-title").value.trim(),
-    body: $("#rem-body").value.trim(),
-    schedule_kind: sched,
-    run_at: sched === "once" && when ? new Date(when).toISOString() : null,
-    time_of_day: $("#rem-time").value.trim() || null,
-    weekday: $("#rem-weekday").value.trim() ? Number($("#rem-weekday").value) : null,
-    cron: $("#rem-cron").value.trim() || null,
-  };
-  if (!body.title) return;
-  const r = await post("/api/schedule", body);
-  if (r.error) alert(r.error); else loadReminders();
-});
-
-/* ---- inbox + approvals ---- */
-async function loadInbox() {
-  const d = await api("/api/inbox");
-  const inbox = $("#inbox-list"); inbox.innerHTML = "";
-  (d.emails || []).forEach(e => {
-    const div = document.createElement("div");
-    div.innerHTML = `<strong>${esc(e.subject)}</strong> <span class="small">from ${esc(e.from_addr)}</span><br>${esc(e.body)}`;
-    inbox.appendChild(div);
-  });
-  const list = $("#approval-list"); list.innerHTML = "";
-  (d.approvals || []).forEach(a => {
-    const div = document.createElement("div");
-    div.innerHTML = `<strong>#${a.id} ${esc(a.kind)}: ${esc(a.title)}</strong> <span class="pill pending">${esc(a.status)}</span>`;
-    const payload = document.createElement("pre");
-    payload.textContent = JSON.stringify(a.payload);
-    div.appendChild(payload);
-    if (a.status === "pending") {
-      const edit = document.createElement("button");
-      edit.className = "secondary"; edit.textContent = "Edit payload";
-      edit.addEventListener("click", async () => {
-        const raw = prompt("Payload JSON:", JSON.stringify(a.payload));
-        if (!raw) return;
-        let parsed; try { parsed = JSON.parse(raw); } catch (e) { alert("Invalid JSON"); return; }
-        await post(`/api/approvals/${a.id}/edit`, {payload: parsed});
-        loadInbox();
-      });
-      const ok = document.createElement("button");
-      ok.className = "go"; ok.textContent = "Approve";
-      ok.addEventListener("click", async () => { await post(`/api/approvals/${a.id}/approve`); loadInbox(); refreshHeader(); });
-      const no = document.createElement("button");
-      no.className = "secondary"; no.textContent = "Decline";
-      no.addEventListener("click", async () => { await post(`/api/approvals/${a.id}/decline`); loadInbox(); });
-      const actions = document.createElement("div"); actions.className = "actions";
-      actions.append(edit, ok, no); div.appendChild(actions);
-    } else if (a.note) {
-      const n = document.createElement("div"); n.className = "small"; n.textContent = a.note;
-      div.appendChild(n);
-    }
-    list.appendChild(div);
-  });
-  const ob = $("#outbox-list"); ob.innerHTML = "";
-  (d.outbox || []).forEach(m => {
-    const div = document.createElement("div");
-    div.textContent = `To ${m.to} — ${m.subject} (via ${m.via})`;
-    ob.appendChild(div);
-  });
-  if (!(d.outbox || []).length) ob.textContent = "Nothing sent yet.";
-}
-$("#ap-propose").addEventListener("click", async () => {
-  let payload = {};
-  const raw = $("#ap-payload").value.trim();
-  if (raw) { try { payload = JSON.parse(raw); } catch (e) { alert("Invalid JSON payload"); return; } }
-  const r = await post("/api/approvals", {kind: $("#ap-kind").value, title: $("#ap-title").value.trim(), payload});
-  if (r.error) alert(r.error); else loadInbox();
-});
-
-/* ---- memory (M1) ---- */
-async function loadFiles() {
-  const data = await api("/api/memory/files");
-  const ul = $("#file-list"); ul.innerHTML = "";
-  data.files.forEach(f => {
-    const li = document.createElement("li");
-    li.textContent = f;
-    li.addEventListener("click", async () => {
-      const d = await (await fetch("/api/memory/file?path=" + encodeURIComponent(f))).json();
-      $("#mem-view").textContent = d.content || d.error || "";
-    });
-    ul.appendChild(li);
-  });
-}
-$("#mem-search").addEventListener("click", async () => {
-  const q = $("#mem-q").value.trim(); if (!q) return;
-  const data = await api("/api/memory/search?q=" + encodeURIComponent(q));
-  const box = $("#mem-results"); box.innerHTML = "";
-  (data.results || []).forEach(r => {
-    const div = document.createElement("div");
-    div.textContent = "[" + r.path + "] " + r.snippet;
-    box.appendChild(div);
-  });
-  if (!data.results || !data.results.length) box.textContent = "No matches.";
-});
-$("#fact-save").addEventListener("click", async () => {
-  const fact = $("#fact-input").value.trim(); if (!fact) return;
-  await post("/api/memory/remember", {fact});
-  $("#fact-input").value = ""; loadFiles();
-});
-$("#wf-save").addEventListener("click", async () => {
-  const path = $("#wf-path").value.trim(), content = $("#wf-content").value;
-  if (!path) return;
-  await post("/api/memory/write", {path, content});
-  $("#wf-content").value = ""; loadFiles();
-});
-
-/* ---- budget (M1) ---- */
-function table(rows, headers) {
-  if (!rows.length) return "<div>No calls yet.</div>";
-  let h = "<table><thead><tr>" + headers.map(x => "<th>" + x + "</th>").join("") + "</tr></thead><tbody>";
-  rows.forEach(r => { h += "<tr>" + r.map(c => "<td>" + c + "</td>").join("") + "</tr>"; });
-  return h + "</tbody></table>";
-}
-async function loadBudget() {
-  const b = await refreshHeader();
-  $("#b-spent").textContent = fmt(b.spent) + " spent";
-  $("#b-remain").textContent = fmt(b.remaining) + " left to the " + fmt(b.hard_stop) + " hard stop (" + fmt(b.abs_cap) + " product cap)";
-  const pct = Math.min(100, 100 * b.spent / b.hard_stop);
-  const bar = $("#b-bar");
-  bar.style.width = pct + "%";
-  bar.className = b.readonly ? "full" : b.terse ? "warn" : "";
-  $("#b-detail").innerHTML =
-    "<div>Mode: <span class='mode " + b.mode + "'>" + b.mode + "</span>"
-    + " · Cache hit: " + b.cache_hit_pct.toFixed(1) + "%"
-    + " · Today: " + fmt(b.today_spent) + " / " + fmt(b.daily_cap)
-    + " · Per-turn cap: " + fmt(b.per_turn_cap)
-    + " · Calls: " + b.calls
-    + (b.projected_days != null ? " · Projected runway: " + Math.round(b.projected_days) + " days" : "")
-    + " · Provider: " + b.provider + " (" + b.model + ")</div>";
-  $("#b-features").innerHTML = table(
-    Object.entries(b.per_feature).map(([k, v]) => [k, fmt(v.spent), v.calls]),
-    ["Feature", "Spent", "Calls"]);
-  $("#b-buckets").innerHTML = table(
-    Object.entries(b.per_bucket).map(([k, v]) => [k, fmt(v.spent), v.calls]),
-    ["Bucket", "Spent", "Calls"]);
-  const ledger = await api("/api/ledger?limit=15");
-  $("#b-recent").innerHTML = table(
-    (ledger.calls || []).map(c => [c.ts_iso.slice(0, 19).replace("T", " "), c.feature, fmt(c.cost_usd), c.status]),
-    ["Time (UTC)", "Feature", "Cost", "Status"]);
-}
-$("#b-reset").addEventListener("click", async () => {
-  await post("/api/budget/reset");
-  loadBudget();
-});
-
-/* ---- skills (M3) ---- */
-async function loadSkills() {
-  const d = await api("/api/skills");
-  const box = $("#skill-list"); box.innerHTML = "";
-  (d.skills || []).forEach(s => {
-    const div = document.createElement("div");
-    div.innerHTML = "<strong>" + esc(s.name) + "</strong> — " + esc(s.description)
-      + " <span class='pill'>" + esc((s.triggers || []).join(", ")) + "</span>";
-    const open = document.createElement("button");
-    open.className = "secondary"; open.textContent = "Open";
-    open.addEventListener("click", async () => {
-      const full = await api("/api/skills/" + encodeURIComponent(s.name));
-      $("#skill-editor").value = full.body ? "---\nname: " + full.name + "\ndescription: " + full.description + "\ntriggers: [" + (full.triggers || []).join(", ") + "]\n---\n\n" + full.body : "";
-    });
-    div.appendChild(open);
-    box.appendChild(div);
-  });
-}
-$("#skill-save").addEventListener("click", async () => {
-  const content = $("#skill-editor").value;
-  const r = await post("/api/skills", {content});
-  $("#skill-msg").textContent = r.error ? r.error : "Saved skill " + r.name;
-  loadSkills();
-});
-$("#skill-delete").addEventListener("click", async () => {
-  const m = $("#skill-editor").value.match(/name:\s*([a-z0-9\-]+)/);
-  if (!m) { $("#skill-msg").textContent = "Name the skill in front matter first."; return; }
-  const r = await fetch("/api/skills/" + encodeURIComponent(m[1]), {method: "DELETE"});
-  $("#skill-msg").textContent = r.ok ? "Deleted" : "Not found";
-  loadSkills();
-});
-
-/* ---- artifacts (M3) ---- */
-async function loadArtifacts() {
-  const d = await api("/api/artifacts");
-  const box = $("#art-list"); box.innerHTML = "";
-  (d.artifacts || []).forEach(a => {
-    const div = document.createElement("div");
-    div.innerHTML = "<strong>#" + a.id + " " + esc(a.title) + "</strong> (" + esc(a.kind) + ")"
-      + (a.public ? " <span class='pill'>public</span>" : " <span class='pill'>private</span>");
-    const pv = document.createElement("button");
-    pv.className = "secondary"; pv.textContent = "Preview";
-    pv.addEventListener("click", async () => {
-      const p = $("#art-preview");
-      if (a.kind === "html" || a.kind === "pdf") {
-        p.innerHTML = "<iframe src='/api/artifacts/" + a.id + "/preview' style='width:100%;height:480px;border:1px solid var(--line)'></iframe>";
-      } else {
-        const j = await api("/api/artifacts/" + a.id + "/preview");
-        p.textContent = JSON.stringify(j.outline, null, 2);
-      }
-    });
-    const dl = document.createElement("a");
-    dl.className = "go"; dl.textContent = "Download";
-    dl.href = "/api/artifacts/" + a.id + "/download"; dl.download = "";
-    const sh = document.createElement("button");
-    sh.className = "secondary"; sh.textContent = a.public ? "Make private" : "Share publicly…";
-    sh.addEventListener("click", async () => {
-      const r = await post("/api/artifacts/" + a.id + "/share", {public: !a.public});
-      alert(r.shared ? "Shared" : "Sharing needs an approval card (see Inbox tab).");
-      loadArtifacts();
-    });
-    const actions = document.createElement("div"); actions.className = "actions";
-    actions.append(pv, dl, sh); div.appendChild(actions);
-    box.appendChild(div);
-  });
-  if (!(d.artifacts || []).length) box.textContent = "No artifacts yet — create one above, or say 'make artifact …' in chat.";
-}
-$("#art-create").addEventListener("click", async () => {
-  const r = await post("/api/artifacts", {
-    title: $("#art-title").value.trim(), kind: $("#art-kind").value,
-    prompt: $("#art-prompt").value.trim(),
-  });
-  if (r.error) alert(r.error); else loadArtifacts();
-});
-
-/* ---- files (M3) ---- */
-async function loadFilesTab() {
-  const d = await api("/api/files");
-  const box = $("#file-list"); box.innerHTML = "";
-  (d.files || []).forEach(f => {
-    const div = document.createElement("div");
-    div.textContent = f.name + " · " + f.chunks + " chunk(s) · " + f.size + " bytes";
-    box.appendChild(div);
-  });
-  if (!(d.files || []).length) box.textContent = "No files uploaded yet.";
-}
-$("#file-upload-btn").addEventListener("click", async () => {
-  const f = $("#file-upload").files[0];
-  if (!f) return;
-  const form = new FormData();
-  form.append("file", f);
-  const res = await fetch("/api/files", {method: "POST", body: form});
-  const j = await res.json();
-  $("#file-msg").textContent = j.error ? j.error : "Uploaded " + j.name + " (" + j.chunks + " chunks)";
-  loadFilesTab();
-});
-$("#file-search-btn").addEventListener("click", async () => {
-  const q = $("#file-q").value.trim(); if (!q) return;
-  const d = await api("/api/files/search?q=" + encodeURIComponent(q));
-  const box = $("#file-results"); box.innerHTML = "";
-  (d.results || []).forEach(r => {
-    const div = document.createElement("div");
-    div.innerHTML = "<strong>[" + esc(r.citation) + "]</strong> " + esc(r.snippet);
-    box.appendChild(div);
-  });
-  if (!(d.results || []).length) box.textContent = "No matches.";
-});
-
-/* ---- settings / connectors (M3) ---- */
-async function loadSettingsTab() {
-  const b = await refreshHeader();
-  $("#set-budget").innerHTML =
-    `<div>${fmt(b.spent)} spent · ${fmt(b.remaining)} left · mode ${esc(b.mode)}</div>` +
-    `<div class="bar"><div class="${b.readonly ? "full" : b.terse ? "warn" : ""}" style="width:${b.hard_stop ? Math.min(100, 100 * b.spent / b.hard_stop) : 0}%"></div></div>` +
-    `<div class="small">Hard stop ${fmt(b.hard_stop)} · Product cap ${fmt(b.abs_cap)} · Today ${fmt(b.today_spent)} / ${fmt(b.daily_cap)}</div>`;
-  const d = await api("/api/connectors");
-  const box = $("#conn-list"); box.innerHTML = "";
-  (d.connectors || []).forEach(c => {
-    const div = document.createElement("div");
-    div.innerHTML = "<strong>" + esc(c.name) + "</strong> · "
-      + (c.enabled ? "<span class='pill'>on</span>" : "<span class='pill'>off</span>")
-      + " · key from " + esc(c.key_env) + ": " + (c.key_present ? "yes" : "no");
-    box.appendChild(div);
-  });
-}
-$("#set-consol").addEventListener("click", async (e) => {
-  const btn = e.currentTarget, msg = $("#set-consol-msg");
-  setBusy(btn, true, "Reviewing…"); msg.textContent = "";
-  try {
-    const r = await post("/api/memory/consolidation/run");
-    msg.textContent = r.error ? r.error : `Proposed ${(r.approval_ids || []).length} edit(s) as approvals — review them in the Inbox.`;
-  } finally { setBusy(btn, false); }
-});
-
-refreshHeader();
-showTab("home");
-</script>
+<script src="/static/app.js"></script>
 </body>
 </html>
+
+
