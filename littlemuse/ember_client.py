@@ -583,6 +583,31 @@ class MockEmber:
                 {"call_id": f"call_mock_{self.calls}", "name": "remember_fact",
                  "arguments": {"fact": fact}}
             ]
+        elif tools and ("every" in user or "automation" in user):
+            raw = _last_user_text(messages)
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "automation_create",
+                 "arguments": {"title": raw[:60], "prompt": raw,
+                               "schedule_kind": "daily", "time_of_day": "07:00"}}
+            ]
+        elif tools and "remind" in user:
+            raw = _last_user_text(messages)
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "reminder_create",
+                 "arguments": {"title": raw[:80],
+                               "message": raw,
+                               "run_at": datetime.fromtimestamp(
+                                   time.time() + 3600, tz=timezone.utc
+                               ).isoformat()}}
+            ]
+        elif tools and "draft" in user and "email" in user:
+            raw = _last_user_text(messages)
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "email_draft",
+                 "arguments": {"to": "demo@lin-family.example",
+                               "subject": f"Draft re: {raw[:60]}",
+                               "body": raw}}
+            ]
         elif tools and self._wants_memory(user):
             tool_calls = [
                 {"call_id": f"call_mock_{self.calls}", "name": "memory_search",
