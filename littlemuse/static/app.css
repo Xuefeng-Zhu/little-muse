@@ -111,7 +111,8 @@ svg { flex: none; }
 .chat-create { display: flex; gap: 8px; margin-top: 8px; }
 .chat-create input { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--line-soft); border-radius: 999px; background: var(--surface); min-height: 36px; font-size: 14px; }
 .budget-ring { margin-left: auto; width: 22px; height: 22px; flex: none; display: grid; place-items: center; }
-.budget-ring svg { width: 22px; height: 22px; transform: rotate(-90deg); }
+.budget-ring svg { width: 22px; height: 22px; transform: rotate(-90deg); animation: none; }
+.settings-item .spinner { display: none; }
 .budget-ring .ring-bg { fill: none; stroke: var(--line); stroke-width: 2.5; }
 .budget-ring .ring-fg { fill: none; stroke: var(--green); stroke-width: 2.5; stroke-linecap: round; }
 .budget-ring .ring-fg.warn { stroke: var(--amber); }
@@ -120,7 +121,7 @@ svg { flex: none; }
 /* ————— agent header: compact, sticky, blurred ————— */
 #agent-header {
   position: sticky; top: 0; z-index: 30;
-  display: flex; justify-content: center; padding: 8px 16px;
+  display: flex; justify-content: flex-start; padding: 8px 16px;
   background: color-mix(in srgb, var(--bg) 72%, transparent);
   -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
   border-bottom: 1px solid var(--line-soft);
@@ -129,7 +130,7 @@ svg { flex: none; }
 #agent-header-btn {
   display: flex; align-items: center; gap: 10px; background: none; border: none;
   cursor: pointer; padding: 4px 16px 4px 4px; text-align: left; border-radius: 999px;
-  transition: background-color var(--ease); max-width: 100%;
+  transition: background-color var(--ease); width: 100%; max-width: var(--content-max); margin: 0 auto;
 }
 #agent-header-btn:hover { background: var(--surface2); }
 .avatar-wrap { width: 42px; height: 42px; flex: none; }
@@ -350,6 +351,12 @@ button.secondary:hover { background: var(--line); }
 .idea-emoji { font-size: 28px; flex: none; }
 .idea-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .idea-card { background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--radius-card); padding: 16px; }
+.idea-head { display: flex; align-items: center; gap: 8px; }
+.idea-title { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.idea-kind { margin-left: auto; font-size: 11px; line-height: 1; color: var(--secondary); background: var(--surface2); border-radius: 999px; padding: 4px 8px; white-space: nowrap; }
+.idea-body { font-size: 14px; color: var(--secondary); margin-top: 4px; }
+.idea-actions { justify-content: flex-end; align-items: center; }
+.idea-actions .go, .idea-actions .secondary { min-height: 30px; height: 30px; font-size: 13px; }
 .idea-done { font-size: 14px; color: var(--secondary); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-width: var(--content-max); margin: 0 auto; }
 .tile {
@@ -417,6 +424,10 @@ button.secondary:hover { background: var(--line); }
 .bar > div.warn { background: var(--amber); }
 .bar > div.full { background: var(--red); }
 .budget-card .bar { height: 6px; }
+.set-budget-line { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.details-link { font-size: 13px; }
+.conn-out { margin-top: 8px; }
+.conn-detail .actions { margin-top: 8px; }
 .mode { font-weight: 700; }
 .mode.terse { color: var(--amber); }
 .mode.readonly { color: var(--red); }

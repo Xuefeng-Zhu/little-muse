@@ -89,6 +89,10 @@ function showTab(name) {
 }
 $$("#main-nav button[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 $$("[data-go]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); showTab(b.dataset.go); }));
+document.addEventListener("click", (e) => {
+  const go = e.target && e.target.closest ? e.target.closest("[data-go]") : null;
+  if (go && !go.hasAttribute("data-bound")) { e.preventDefault(); showTab(go.dataset.go); }
+});
 /* drawer (mobile) */
 $("#menu-btn").addEventListener("click", () => {
   const open = $("#sidebar").classList.toggle("open");
@@ -121,8 +125,7 @@ async function refreshHeader() {
     const ring = $("#budget-ring");
     if (ring) ring.title = fmt(b.spent) + " of " + fmt(b.hard_stop) + " spent";
   }
-  const line = $("#set-budget-line");
-  if (line) line.textContent = fmt(b.spent) + " of " + fmt(b.hard_stop) + " spent · mode " + b.mode;
+  // Budget card is rendered by loadSettingsTab; nothing to duplicate here.
   const banner = $("#banner");
   if (b.readonly) {
     banner.style.display = "block";
@@ -400,10 +403,12 @@ async function loadIdeas() {
   open.forEach((i) => {
     const card = document.createElement("div");
     card.className = "idea-card";
-    const head = document.createElement("div");
-    head.innerHTML = "<strong>" + esc(i.title) + '</strong> <span class="pill">' + esc(i.kind) + "</span>";
-    const bod = document.createElement("div"); bod.textContent = i.body || "";
-    const actions = document.createElement("div"); actions.className = "actions";
+    const head = document.createElement("div"); head.className = "idea-head";
+    const title = document.createElement("span"); title.className = "idea-title"; title.textContent = i.title;
+    const kind = document.createElement("span"); kind.className = "idea-kind"; kind.textContent = i.kind;
+    head.append(title, kind);
+    const bod = document.createElement("div"); bod.className = "idea-body"; bod.textContent = i.body || "";
+    const actions = document.createElement("div"); actions.className = "actions idea-actions";
     const ok = document.createElement("button"); ok.className = "go"; ok.textContent = "Accept";
     ok.addEventListener("click", async () => { const r = await post("/api/ideas/" + i.id + "/accept"); if (r.error) showErr(r.error); loadIdeas(); refreshHeader(); });
     const no = document.createElement("button"); no.className = "secondary"; no.textContent = "Dismiss";
@@ -623,7 +628,8 @@ async function loadChatMessages() {
   if (currentChat == null) return;
   const d = await api("/api/chats/" + currentChat);
   const log = $("#chat-log"); log.innerHTML = "";
-  (d.messages || []).forEach((m) => addMsg(m.content, m.role === "user" ? "user" : "bot"));
+  lastChatTs = null;
+  (d.messages || []).forEach((m) => addMsg(m.content, m.role === "user" ? "user" : "bot", null, m.ts));
   if (d.chat && d.chat.summary) {
     const s = document.createElement("div"); s.className = "small";
     s.textContent = "Earlier turns summarized: " + d.chat.summary;
@@ -684,16 +690,20 @@ $("#chat-add").addEventListener("click", async () => {
   currentChat = c.id; closeChatCreate();
   loadChats(); loadChatMessages();
 });
-function addMsg(text, who, receipt) {
+let lastChatTs = null;
+function addMsg(text, who, receipt, ts) {
   const log = $("#chat-log");
   const welcome = log.querySelector(".welcome");
   if (welcome && who === "user") welcome.remove();
-  if (log.children.length) {
+  // Time separator only when the gap is >5 minutes.
+  const nowTs = typeof ts === "number" ? ts : Date.now() / 1000;
+  if (lastChatTs != null && nowTs - lastChatTs > 300) {
     const t = document.createElement("div");
     t.className = "chat-time";
-    t.textContent = new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+    t.textContent = new Date(nowTs * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
     log.appendChild(t);
   }
+  lastChatTs = nowTs;
   const div = document.createElement("div");
   div.className = "msg " + who;
   if (who === "bot") {
@@ -1151,15 +1161,15 @@ function checkpointNow() { return post("/api/timeline/checkpoint"); }
 function undoNow() { return post("/api/timeline/undo"); }
 async function loadSettingsTab() {
   const b = await refreshHeader();
-  const pct = b.hard_stop ? Math.min(100, 100 * b.spent / b.hard_stop) : 0;
+  const pct = b.abs_cap ? Math.min(100, 100 * b.spent / b.abs_cap) : 0;
   $("#set-budget").innerHTML =
-    "<div><strong>" + fmt(b.spent) + " spent</strong> · " + fmt(b.remaining) + " left · mode " + esc(b.mode) + "</div>" +
+    '<div class="set-budget-line">' + fmt(b.spent) + " of " + fmt(b.abs_cap) + " used</div>" +
     '<div class="bar"><div class="' + (b.readonly ? "full" : b.terse ? "warn" : "") + '" style="width:' + pct + '%"></div></div>' +
-    '<div class="small">Hard stop ' + fmt(b.hard_stop) + " · Product cap " + fmt(b.abs_cap) + " · Today " + fmt(b.today_spent) + " / " + fmt(b.daily_cap) + "</div>";
+    '<div class="small"><a href="#" class="details-link" data-go="budget">Details</a></div>';
   $("#set-budget-detail").innerHTML =
     "Cache hit " + Number(b.cache_hit_pct || 0).toFixed(1) + "% · Calls " + b.calls
     + (b.projected_days != null ? " · Runway " + Math.round(b.projected_days) + " days" : "")
-    + " · Provider " + esc(b.provider || "") + " (" + esc(b.model || "") + ")";
+    + " · Provider " + esc(b.provider_display || b.provider || "") + " (" + esc(b.model || "") + ")";
   const d = await api("/api/connectors");
   const box = $("#conn-list"); box.innerHTML = "";
   (d.connectors || []).forEach((c) => {
@@ -1171,13 +1181,69 @@ async function loadSettingsTab() {
       + '<span class="ios-label"><strong>' + esc(meta.label) + "</strong>"
       + (meta.sub ? '<span class="ios-sub">' + esc(meta.sub) + "</span>" : "")
       + "</span>"
-      + (c.enabled ? '<span class="pill pill-connected">Connected</span>' : '<span class="pill pill-off">Not connected</span>')
+      + (c.via_gateway ? '<span class="pill pill-connected">Connected via Fly gateway</span>' : (c.enabled ? '<span class="pill pill-connected">Connected</span>' : '<span class="pill pill-off">Not connected</span>'))
       + '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
     const detail = document.createElement("div");
     detail.className = "conn-detail";
     detail.hidden = true;
-    detail.innerHTML = 'Key from <code>' + esc(c.key_env) + "</code> · "
-      + (c.key_present ? "key present" : "no key") + " · " + (c.enabled ? "Connected" : "Not connected");
+    detail.innerHTML = (c.via_gateway ? "Connected via Fly gateway" : (c.enabled ? "Connected" : "Not connected"))
+      + ' · Key from <code>' + esc(c.key_env) + "</code> · " + (c.key_present ? "key present" : "no key")
+      + (c.gateway_base_url ? "<br>Gateway: <code>" + esc(c.gateway_base_url) + "</code>" : "");
+    const out = document.createElement("div");
+    out.className = "conn-out small";
+    const act = (label, fn) => {
+      const btn = document.createElement("button");
+      btn.className = "secondary"; btn.textContent = label;
+      btn.addEventListener("click", async () => { out.textContent = (await fn()) || ""; });
+      return btn;
+    };
+    const actions = document.createElement("div"); actions.className = "actions";
+    if (c.name === "pinecone" && c.enabled) {
+      actions.append(act("Create index (approval)", async () => {
+        const r = await post("/api/pinecone/create-index");
+        return r.error ? r.error : "Proposed create-index approval — see Inbox.";
+      }));
+    }
+    if (c.name === "box" && c.enabled) {
+      actions.append(act("List files", async () => {
+        const r = await api("/api/box/files");
+        return r.error ? r.error : ((r.files || []).length ? (r.files || []).map((f) => f.name || f.title || f.id).join(", ") : "Root folder is empty.");
+      }));
+      actions.append(act("Upload an artifact (approval)", async () => {
+        const list = await api("/api/artifacts");
+        const first = (list.artifacts || [])[0];
+        if (!first) return "No artifacts to upload yet.";
+        const r = await post("/api/box/upload-artifact/" + first.id);
+        return r.error ? r.error : "Proposed Box upload approval — see Inbox.";
+      }));
+    }
+    if (c.name === "agentmail" && c.enabled) {
+      actions.append(act("List inboxes", async () => {
+        const r = await api("/api/agentmail/inboxes");
+        return r.error ? r.error : ((r.inboxes || []).length ? (r.inboxes || []).map((i) => i.email || i.id).join(", ") : "No inboxes.");
+      }));
+    }
+    if (c.name === "browserbase" && c.enabled) {
+      const urlIn = document.createElement("input");
+      urlIn.type = "text"; urlIn.placeholder = "https://example.com";
+      actions.append(urlIn, act("Fetch (approval)", async () => {
+        const url = urlIn.value.trim();
+        if (!url) return "Enter a public URL first.";
+        const r = await post("/api/browserbase/fetch", {payload: {url}});
+        return r.error ? r.error : "Proposed fetch approval — see Inbox.";
+      }));
+    }
+    if (c.name === "vocal-bridge" && c.enabled) {
+      actions.append(act("Status", async () => {
+        const r = await api("/api/vocal/status");
+        return r.error ? r.error : "Status: " + (r.status || "ok");
+      }));
+      actions.append(act("Request start-call token (approval)", async () => {
+        const r = await post("/api/vocal/call-token");
+        return r.error ? r.error : "Proposed call-token approval — see Inbox.";
+      }));
+    }
+    if (actions.children.length) detail.append(actions, out);
     row.addEventListener("click", () => {
       detail.hidden = !detail.hidden;
       row.setAttribute("aria-expanded", String(!detail.hidden));
@@ -1186,6 +1252,15 @@ async function loadSettingsTab() {
   });
   if (!(d.connectors || []).length) box.innerHTML = '<div class="empty">No connectors configured.</div>';
 }
+$("#conn-refresh").addEventListener("click", async (e) => {
+  const btn = e.currentTarget, msg = $("#conn-refresh-msg");
+  setBusy(btn, true, "Refreshing…");
+  try {
+    await post("/api/connectors/refresh");
+    msg.textContent = "Connections refreshed.";
+    loadSettingsTab();
+  } finally { setBusy(btn, false); }
+});
 $("#set-consol").addEventListener("click", async (e) => {
   const btn = e.currentTarget, msg = $("#set-consol-msg");
   setBusy(btn, true, "Reviewing…"); msg.textContent = "";

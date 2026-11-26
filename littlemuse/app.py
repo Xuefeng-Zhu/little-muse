@@ -991,11 +991,12 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         return browser.open_session()
 
     @app.post("/api/browserbase/fetch")
-    def browserbase_fetch(body: ProposeRequest):
+    def browserbase_fetch(body: dict):
         browser = browserbase_from_env()
         if browser is None:
             return _off("Browserbase")
-        url = str((body.payload or {}).get("url") or "").strip()
+        payload = body.get("payload") if isinstance(body, dict) else None
+        url = str((payload or {}).get("url") or body.get("url") or "").strip()
         if not url:
             return JSONResponse({"error": "a URL is required"}, status_code=400)
         approval = approvals.propose(
