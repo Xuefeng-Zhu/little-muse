@@ -35,20 +35,40 @@ A busy parent (fictional demo household: the Lins, two adults + toddler).
 ## Architecture
 - Python 3.12, FastAPI + SQLite + Markdown memory files; small vanilla JS (or HTMX) web UI. Single process; APScheduler for reminders/briefs.
 - Modules: ember_client (pricing, ledger, caps, cache key), router, agent loop (tool calling), tools (memory_read/write, reminder_create, task_create, file_search, email_draft), approvals (proposal → approve → execute → receipt → undo window), inbox (fictional demo mailbox JSON; optional IMAP later), files (PDF text extract, chunk, BM25), budget UI.
-- Deploy: one small container (Render or Fly) or local; demo uses fictional data only.
+- Deploy: Fly.io (Frank approved Nov 26), new app in org xuefeng-zhu, auto-stop machine; demo uses fictional data only.
 
-## Out of scope (v1)
-Voice, browser automation, real Gmail OAuth, multi-user, mobile app, image generation.
+## Scope update (Frank, Nov 26 12:14): Hearth parity, rebuilt on Ember
+"基本和hearth差不多，就是ember重新实现一遍" — match Hearth's feature set, fresh code, every model call on muse-ember-1.0.
+| Hearth feature | Little Muse on Ember |
+|---|---|
+| Chat, streaming, Main + side chats, rolling summary of long chats | Same; summaries at effort minimal in background |
+| Parallel workers | Ember subagents in parallel (cookbook pattern), workspace limit |
+| Home + Feed + Ideas + Goals | Same; Feed uses Ember web_search under a sub-budget, ideas from memory |
+| Reminders, recurring tasks, automations (triggers: time, new mail, reminder fired) | Same, APScheduler |
+| Inbox + approvals (edit/approve/decline) + Timeline + Undo/checkpoints | Same; checkpoints = data-dir snapshots |
+| Memory (Profile/People/Places/Topics/Daily), auto-remember, nightly consolidation review | Same; local BM25 (EN + ZH) instead of Pinecone |
+| Skills (Markdown playbooks, Try it, built-ins) | Same |
+| Artifacts: DOCX/PDF/XLSX/PPTX + HTML Pages | Same, generated locally from Ember outlines |
+| Ask my files | Local text extraction + BM25 + Ember answers with citations (no Box/Pinecone) |
+| Image understanding | Ember media input |
+| Voice dictation | Browser speech recognition (free); optional Muse Voice Transcribe |
+| Email delivery | AgentMail (key in vault) optional; demo mailbox otherwise |
+Connectors KEPT (Frank Nov 26 12:17: 保留box和pinecone这些connector): Box (files, artifact sync, ask-my-files), Pinecone (semantic recall + file retrieval, alongside local BM25; use Pinecone integrated embeddings so no non-Ember LLM), plus Exa/Browserbase/AgentMail/Vocal Bridge as in Hearth. Hosting choice decides how they connect (Sprite gateway vs direct API keys). GitHub self-update still dropped.
+Budget: background jobs (feed, summaries, consolidation) run on schedules with their own sub-budget and stop at terse/read-only thresholds.
+
+## Out of scope
+Multi-user, native mobile app, image generation, browser automation.
 
 ## Demo and submission
 - 2–3 min video: chat + memory, inbox triage with approve/undo, ask-a-PDF, budget page showing total spend for the whole build and the 30-day simulation.
 - README with cost table and how the guardrails work.
 
 ## Milestones
-- M1 (Nov 27): ember_client + ledger + caps + mock; chat + memory; budget page.
-- M2 (Nov 28): reminders/briefs, approvals + undo, inbox triage.
-- M3 (Nov 29): ask-my-files, 30-day simulation, polish.
-- M4 (Nov 30–Dec 1): deploy, video, README. Submit by Dec 2 noon PT (buffer before 6 PM PT).
+- M1 (run 1, Nov 26): ember_client + ledger + caps + mock; chat + memory; router; budget page.
+- M2: side chats + streaming + rolling summaries; reminders/recurring/automations; inbox + approvals + Timeline + undo/checkpoints.
+- M3: skills; parallel Ember workers; artifacts (DOCX/PDF/XLSX/PPTX, Pages); ask-my-files; image input; voice dictation.
+- M4: Home + Feed + Ideas + Goals; memory consolidation review; 30-day simulation; UI polish (Hearth-level nav: Home, Chat, Timeline, Artifacts, Reminders, Inbox, Memory, Skills, Settings).
+- M5 (Nov 30–Dec 1): Fly.io deploy, video, README. Submit by Dec 2 noon PT (deadline 6 PM PT).
 
 ## Budget fit (Nov 26, conservative, reasoning tokens counted as output)
 | Use | Per call | Volume | Cost |
