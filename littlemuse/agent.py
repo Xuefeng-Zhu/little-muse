@@ -17,7 +17,7 @@ AGENT_SYSTEM = (
     + "\nYou may call reminder_create, task_create, automation_create, "
     "reminder_list, reminder_cancel, email_draft, memory_search, memory_write, "
     "remember_fact, skill_list, skill_load, delegate, artifact_create, "
-    "goal_update, or file_search. Call a tool before answering questions about the "
+    "goal_update, avatar_update, or file_search. Call a tool before answering questions about the "
     "household. Use delegate for independent parallel sub-tasks (at most 3). "
     "Use file_search for uploaded files and keep citations. Confirm saves in "
     "one short sentence. Email drafts are never sent directly; they become "
@@ -246,6 +246,22 @@ TOOLS = [
     },
     {
         "type": "function",
+        "name": "avatar_update",
+        "description": "Change the app avatar's character, hood/accent color, or display name. Character is one of boone, cactus, dino, cat, bot, cloud. Omit fields you do not want to change. No approval needed; it only changes the app's own look.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "character": {"type": ["string", "null"]},
+                "color": {"type": ["string", "null"]},
+                "name": {"type": ["string", "null"]},
+            },
+            "required": ["character", "color", "name"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "type": "function",
         "name": "file_search",
         "description": "Search uploaded files (PDF/DOCX/TXT/MD) with local BM25; results include file + chunk citations.",
         "parameters": {
@@ -261,7 +277,8 @@ TOOLS = [
 
 def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None,
                  client=None, skills=None, file_library=None, artifacts=None,
-                 on_progress=None, bucket: str | None = None, goals=None) -> str:
+                 on_progress=None, bucket: str | None = None, goals=None,
+                 avatar_store=None) -> str:
     """Run one tool. Never raises; returns output text."""
     args = args or {}
     try:
@@ -435,6 +452,25 @@ def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None
                 f"({goal['milestones_done']}/{goal['milestones_total']} milestones). "
                 + " ".join(notes)
             )
+        if name == "avatar_update":
+            if avatar_store is None:
+                return "Error updating avatar: avatar settings are not available."
+            try:
+                updated = avatar_store.update(
+                    character=args.get("character"),
+                    color=args.get("color"),
+                    name=args.get("name"),
+                )
+            except ValueError as exc:
+                return f"Could not update avatar: {exc}"
+            bits = []
+            if args.get("character"):
+                bits.append(f"character is now {updated['character']}")
+            if args.get("color"):
+                bits.append(f"hood color is now {updated['color']}")
+            if args.get("name"):
+                bits.append(f"name is now {updated['name']!r}")
+            return ("Avatar updated: " + ", ".join(bits) + ".") if bits else "Avatar unchanged."
         if name == "file_search":
             if file_library is None:
                 return "Error searching files: the file library is not available."
@@ -517,7 +553,7 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
              max_steps: int = MAX_TOOL_STEPS, history: list | None = None,
              scheduler=None, approvals=None, bucket: str | None = None,
              skills=None, file_library=None, artifacts=None,
-             image_data_uri: str | None = None, goals=None) -> dict:
+             image_data_uri: str | None = None, goals=None, avatar_store=None) -> dict:
     """Run one chat turn with at most max_steps tool executions."""
     effort = _effort_for(message, decision)
     messages = _base_messages(store, message, history, skills=skills,
@@ -564,7 +600,7 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
                     store, call["name"], call.get("arguments") or {},
                     scheduler=scheduler, approvals=approvals,
                     client=client, skills=skills, file_library=file_library,
-                    artifacts=artifacts, bucket=bucket, goals=goals,
+                    artifacts=artifacts, bucket=bucket, goals=goals, avatar_store=avatar_store,
                 )
                 messages.append(
                     {"type": "function_call_output", "call_id": call["call_id"], "output": output}
@@ -580,7 +616,7 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
                     max_steps: int = MAX_TOOL_STEPS, history: list | None = None,
                     scheduler=None, approvals=None, bucket: str | None = None,
                     skills=None, file_library=None, artifacts=None,
-                    image_data_uri: str | None = None, goals=None):
+                    image_data_uri: str | None = None, goals=None, avatar_store=None):
     """Streaming twin of run_turn: yields text deltas, returns the result dict.
 
     Every model call streams through EmberClient.chat_stream (same caps);
@@ -669,7 +705,7 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
                     store, call["name"], call.get("arguments") or {},
                     scheduler=scheduler, approvals=approvals,
                     client=client, skills=skills, file_library=file_library,
-                    artifacts=artifacts, on_progress=_on_progress, bucket=bucket,
+                    artifacts=artifacts, on_progress=_on_progress, bucket=bucket, avatar_store=avatar_store,
                 )
                 while pending_events:
                     yield pending_events.pop(0)
@@ -686,7 +722,7 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
 def handle_chat(message: str, client, store, *, decision: dict | None = None,
                 history: list | None = None, scheduler=None, approvals=None,
                 bucket: str | None = None, skills=None, file_library=None,
-                artifacts=None, image_data_uri: str | None = None, goals=None) -> dict:
+                artifacts=None, image_data_uri: str | None = None, goals=None, avatar_store=None) -> dict:
     """Full chat path: route, then agent loop or direct call."""
     from .router import route
 
@@ -696,7 +732,7 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
             message, client, store, decision=decision, history=history,
             scheduler=scheduler, approvals=approvals, bucket=bucket,
             skills=skills, file_library=file_library, artifacts=artifacts,
-            image_data_uri=image_data_uri, goals=goals,
+            image_data_uri=image_data_uri, goals=goals, avatar_store=avatar_store,
         )
         result["intent"] = decision["intent"]
         return result

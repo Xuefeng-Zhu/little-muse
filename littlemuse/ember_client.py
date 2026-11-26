@@ -865,6 +865,12 @@ class MockEmber:
                  "arguments": {"goal_id": 1, "progress": 33, "milestone_title": None,
                                "milestone_done": None, "new_milestone": None}}
             ]
+        elif tools and ("avatar" in user and ("change" in user or "update" in user or "set" in user)):
+            raw = _last_user_text(messages)
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "avatar_update",
+                 "arguments": self._parse_avatar(raw)}
+            ]
         elif tools and "search my files" in user:
             raw = _last_user_text(messages)
             query = raw.split("search my files", 1)[-1].strip(": ").strip() or raw
@@ -920,6 +926,8 @@ class MockEmber:
     def _route(user: str) -> dict:
         if "remember" in user:
             return {"intent": "remember", "needs_tools": True, "effort": "minimal"}
+        if "avatar" in user and ("change" in user or "update" in user or "set" in user):
+            return {"intent": "avatar", "needs_tools": True, "effort": "minimal"}
         if "remind" in user:
             return {"intent": "reminder", "needs_tools": True, "effort": "minimal"}
         if any(w in user for w in ("allerg", "peanut", "mia", "rememberfact")):
@@ -959,6 +967,54 @@ class MockEmber:
     @staticmethod
     def _briefing_mock(user: str) -> str:
         return "Today: Mia's daycare pickup at 5pm; gentle week ahead for the Lins."
+
+    @staticmethod
+    def _parse_avatar(raw: str) -> dict:
+        """Parse 'change your avatar to a teal dinosaur named Rex' mocks."""
+        import re
+
+        from .avatar import CHARACTERS, COLORS
+
+        low = raw.lower()
+        character = None
+        for c in CHARACTERS:
+            if c in low:
+                character = c
+                break
+        if character is None:
+            # Friendly aliases: 'dinosaur' -> dino, 'robot' -> bot, etc.
+            for alias, c in (
+                ("dinosaur", "dino"), ("robot", "bot"), ("cat", "cat"),
+                ("cactus", "cactus"), ("cloud", "cloud"),
+            ):
+                if alias in low:
+                    character = c
+                    break
+        color = None
+        # teal -> closest of the six; brand names -> exact hex.
+        if "teal" in low:
+            color = "#A8D8EA"
+        elif "pink" in low:
+            color = "#FFC4D6"
+        elif "mint" in low or "green" in low:
+            color = "#A8E6CF"
+        elif "sky" in low or "blue" in low:
+            color = "#A8D8EA"
+        elif "lavender" in low or "purple" in low:
+            color = "#D5B8E8"
+        elif "peach" in low or "orange" in low:
+            color = "#FFD9B3"
+        elif "cream" in low or "yellow" in low:
+            color = "#FFF3D6"
+        name = None
+        m = re.search(r"named\s+([A-Za-z0-9 _'-]{1,40})", raw, re.I)
+        if m:
+            name = m.group(1).strip(" .'\"")
+            if name and name.lower() not in ("the",):
+                name = name[:40]
+            else:
+                name = None
+        return {"character": character, "color": color, "name": name}
 
     @staticmethod
     def _describe_image(user: str) -> str:
@@ -1050,6 +1106,12 @@ class MockEmber:
             return "Done — your file is ready in the Library."
         if "citation" in low or ("chunk" in low and "files" in low):
             return "I found the parts that match in your files."
+        if "avatar updated" in low:
+            # Echo the persisted choice back in one short sentence.
+            import re
+
+            m = re.search(r"Avatar updated:.*", tail)
+            return (m.group(0).strip()[:280] if m else "Avatar updated.")
         if "skill" in low and ("loaded" in low or "playbook" in low):
             return "Loaded and ready — tell me what you'd like to do with it."
         if "saved fact" in low:
