@@ -10,9 +10,13 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from littlemuse.app import create_app
+from littlemuse.approvals import ApprovalStore
+from littlemuse.chats import ChatStore
 from littlemuse.config import Settings
 from littlemuse.ember_client import EmberClient, Ledger, MockEmber
 from littlemuse.memory import MemoryStore, ensure_seed
+from littlemuse.scheduler import SchedulerStore
+from littlemuse.timeline import TimelineStore
 
 
 @pytest.fixture
@@ -52,10 +56,45 @@ def store(settings) -> MemoryStore:
 
 
 @pytest.fixture
+def chat_store(settings) -> ChatStore:
+    return ChatStore(settings.db_path)
+
+
+@pytest.fixture
+def scheduler_store(settings) -> SchedulerStore:
+    return SchedulerStore(settings.db_path)
+
+
+@pytest.fixture
+def approval_store(settings) -> ApprovalStore:
+    s = ApprovalStore(settings.db_path)
+    s.ensure()
+    return s
+
+
+@pytest.fixture
+def timeline_store(settings) -> TimelineStore:
+    return TimelineStore(settings.db_path, settings.data_dir, settings.memory_dir)
+
+
+@pytest.fixture
+def app(settings, client, store):
+    return create_app(settings=settings, client=client, store=store)
+
+
+@pytest.fixture
 def app_client(settings, client, store):
     app = create_app(settings=settings, client=client, store=store)
     with TestClient(app) as tc:
         yield tc
+
+
+def future_iso(now: float, delta: float) -> str:
+    import datetime
+
+    return datetime.datetime.fromtimestamp(
+        now + delta, tz=datetime.timezone.utc
+    ).isoformat()
 
 
 def seed_spend(ledger: Ledger, amount: float, feature: str = "seed",

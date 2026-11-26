@@ -815,7 +815,13 @@ class EmberClient:
         try:
             yield
         finally:
-            _turn_spent.reset(token)
+            # Streaming generators can be consumed across Context boundaries
+            # (ASGI response tasks, TestClient portals): the reset token may
+            # belong to a different Context, which must never fail a response.
+            try:
+                _turn_spent.reset(token)
+            except (ValueError, LookupError):
+                pass
 
     # -- the one call -------------------------------------------------------------
     def chat(
