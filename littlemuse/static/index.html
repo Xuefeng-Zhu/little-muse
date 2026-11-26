@@ -91,7 +91,7 @@
   <header id="agent-header">
     <button id="agent-header-btn" aria-haspopup="dialog" aria-label="Open status panel">
       <span class="avatar-wrap">
-        <img class="avatar" src="/static/avatar-96.png" srcset="/static/avatar-96.png 96w, /static/avatar-192.png 192w, /static/avatar-512.png 512w" sizes="42px" alt="Little Muse avatar">
+        <img class="avatar" src="/static/avatar-96.png" srcset="/static/avatar-96.png 1x, /static/avatar-192.png 2x, /static/avatar-512.png 3x" sizes="36px" width="36" height="36" alt="Little Muse avatar" style="opacity:1">
       </span>
       <span class="agent-text">
         <span class="agent-name">Little Muse</span>
@@ -225,7 +225,7 @@
     </div>
     <div class="card">
       <h3 class="card-title"><span class="dot dot-blue" aria-hidden="true"></span> Your ideas</h3>
-      <div class="small">From the agent — memory plus your reminders. Accept turns one into a task, reminder, or approval; dismiss hides it.</div>
+      <div class="small">Suggestions based on what I know</div>
       <div id="idea-list" class="idea-list"></div>
     </div>
     <div class="card">
@@ -257,7 +257,7 @@
       <div class="new-goal-form" id="goal-new-form" hidden>
         <div class="row"><input type="text" id="goal-title" placeholder="Goal title"></div>
         <div class="row"><input type="text" id="goal-desc" placeholder="Optional description"></div>
-        <div class="row"><button class="go" id="goal-add">Add goal</button><span class="small">Weekly check-ins summarize progress in the Timeline.</span></div>
+        <div class="row"><button class="go" id="goal-add">Add goal</button></div>
       </div>
     </div>
   </section>
@@ -272,7 +272,6 @@
     <div id="lib-artifacts">
       <div class="card">
         <h3 class="card-title">New artifact</h3>
-        <div class="small">The model writes a JSON outline; local code renders the file (DOCX / PDF / XLSX / PPTX / HTML Page).</div>
         <div class="row"><input type="text" id="art-title" placeholder="Title"></div>
         <div class="row"><select id="art-kind">
           <option value="pdf">PDF</option><option value="docx">DOCX</option>
@@ -291,7 +290,7 @@
     <div id="lib-media" hidden>
       <div class="card">
         <h3 class="card-title">Ask my files</h3>
-        <div class="small">Upload PDF / DOCX / TXT / MD. Answers cite file + chunk (local BM25).</div>
+        <div class="small">Upload files to ask about them</div>
         <div class="row"><input type="file" id="file-upload" accept=".pdf,.docx,.txt,.md">
         <button class="go" id="file-upload-btn">Upload</button></div>
         <div class="small" id="file-msg"></div>
@@ -354,11 +353,10 @@
   <!-- INBOX -->
   <section class="tab" id="tab-inbox" role="tabpanel">
     <h2 class="tab-title">Inbox</h2>
-    <div class="small caption">Demo mailbox</div>
     <div id="inbox-list"></div>
     <div class="card approval-queue">
       <h3 class="card-title"><span class="dot dot-blue" aria-hidden="true"></span> Approval queue</h3>
-      <div class="small">Nothing leaves the app or changes data without approval. Edit, approve, or decline each proposal below.</div>
+      <div class="small">Review and approve before anything changes</div>
       <div id="approval-list"></div>
     </div>
     <div class="card">
@@ -413,8 +411,8 @@
   <section class="tab" id="tab-skills" role="tabpanel">
     <h2 class="tab-title">Skills</h2>
     <div class="card">
-      <h3 class="card-title">Skills (Markdown playbooks)</h3>
-      <div class="small">Built-ins ship with the app; the router picks one by its triggers. Edit or create your own — front matter needs name, description, triggers.</div>
+      <h3 class="card-title">Skills</h3>
+      <div class="small">Reusable playbooks for common tasks</div>
       <div id="skill-list" class="skill-list"></div>
     </div>
     <div class="card">
@@ -464,7 +462,6 @@
     </div>
     <div class="card ios-card">
       <h3 class="card-title">Data controls</h3>
-      <div class="small">Snapshots protect your data. Take one before big changes, or undo the last one.</div>
       <div class="ios-list">
         <button class="ios-row" id="set-checkpoint"><span class="ios-label">Snapshot data</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
         <button class="ios-row" id="set-undo"><span class="ios-label">Undo last change</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
@@ -472,7 +469,6 @@
       </div>
       <div class="small" id="set-tl-status"></div>
       <div class="small" id="set-consol-msg"></div>
-      <div class="small">Consolidation reads today’s daily note and proposes merge / update / forget edits as approval cards — nothing changes without your OK.</div>
     </div>
     <div class="card ios-card">
       <h3 class="card-title">Appearance</h3>
@@ -481,15 +477,13 @@
         <button role="radio" data-theme="dark" aria-checked="false">Dark</button>
         <button role="radio" data-theme="auto" aria-checked="false">Auto</button>
       </div>
-      <div class="small">Follows your system by default. Dark mode uses #000 / #1C1C1E surfaces.</div>
     </div>
     <div class="card ios-card">
       <h3 class="card-title">Feed search</h3>
-      <div class="small">Enable with <code>LITTLEMUSE_WEB_SEARCH=true</code> (Ember web search, $0.25 total / 4 queries a day) or set <code>EXA_API_KEY</code> to use Exa as the source. Otherwise the feed is local and free.</div>
+      <div class="small">Set up in Settings to enable</div>
     </div>
     <div class="card ios-card">
       <h3 class="card-title">Voice</h3>
-      <div class="small">Dictation uses your browser’s free Web Speech API (microphone in Chat). The optional Vocal Bridge adapter (VOCAL_BRIDGE_API_KEY) is off unless configured.</div>
     </div>
   </section>
 </main>
