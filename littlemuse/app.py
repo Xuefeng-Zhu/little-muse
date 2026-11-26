@@ -558,14 +558,39 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
-        def gen():
-            with inflight_span("streams"):
-                yield from _gen(chat_id, message, history, image_uri)
+        def _stream_gen():
+            # Manually guard inflight so the counter is released BEFORE the
+            # terminal done/error SSE chunk is yielded. This makes
+            # /api/status flip to idle within the same tick as the client
+            # sees the turn end, including on error and on client disconnect.
+            released = False
 
-        def _gen(chat_id: int, message: str, history: list, image_uri: str | None):
+            def _release():
+                nonlocal released
+                if released:
+                    return
+                released = True
+                with inflight["lock"]:
+                    if inflight.get("streams", 0) > 0:
+                        inflight["streams"] -= 1
+                    try:
+                        # keep inflight registered for status
+                        inflight["streams"] = max(0, inflight["streams"])
+                    except Exception:
+                        pass
+
+            with inflight["lock"]:
+                inflight["streams"] = inflight.get("streams", 0) + 1
+            try:
+                yield from _gen(chat_id, message, history, image_uri, _release)
+            finally:
+                _release()
+
+        def _gen(chat_id: int, message: str, history: list, image_uri: str | None, _release):
             try:
                 decision = route(message, client, skills=skills)
             except BudgetRefused as exc:
+                _release()
                 yield _sse({"type": "error", "message": exc.friendly,
                             "readonly": exc.reason == "readonly"})
                 return
@@ -584,19 +609,29 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                         result = stop.value
                         break
                     if isinstance(delta, dict):
-                        yield _sse({"type": "worker", **delta})
+                        if delta.get("type") == "thinking":
+                            yield _sse({"type": "thinking", "text": delta.get("text", "")})
+                        else:
+                            yield _sse({"type": "worker", **delta})
                     else:
                         yield _sse({"type": "delta", "text": delta})
             except BudgetRefused as exc:
+                _release()
                 yield _sse({"type": "error", "message": exc.friendly,
                             "readonly": exc.reason == "readonly"})
+                return
+            except Exception as exc:
+                _release()
+                yield _sse({"type": "error", "message": str(exc),
+                            "readonly": False})
                 return
             result["intent"] = decision["intent"]
             result["readonly"] = False
             _chat_result(chat_id, message, result)
+            _release()
             yield _sse({"type": "done", "result": result})
 
-        return StreamingResponse(gen(), media_type="text/event-stream")
+        return StreamingResponse(_stream_gen(), media_type="text/event-stream")
 
     # -- reminders / tasks / automations -------------------------------------
     @app.post("/api/schedule")

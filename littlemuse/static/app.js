@@ -852,38 +852,65 @@ async function sendChat() {
   const botDiv = addMsg("", "bot");
   const botMd = botDiv.querySelector(".md");
   botMd.innerHTML = '<span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>';
+  const thinkingEl = document.createElement("div");
+  thinkingEl.className = "thinking-line";
+  thinkingEl.style.display = "none";
+  botDiv.insertBefore(thinkingEl, botMd);
   let streamText = "";
+  let thinkingText = "";
+  let sawFinalDelta = false;
   const image = pendingImage;
   pendingImage = null;
   $("#chat-image-note").textContent = "";
   $("#composer-note-wrap").hidden = true;
+  const controller = new AbortController();
+  let reader = null;
   try {
     const res = await fetch("/api/chats/" + currentChat + "/stream", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({message, image})
+      body: JSON.stringify({message, image}), signal: controller.signal
     });
-    const reader = res.body.getReader();
+    if (!res.body) throw new Error("No response body");
+    reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buf = "";
     while (true) {
-      const {done, value} = await reader.read();
+      let read;
+      try { read = await reader.read(); }
+      catch (e) { if (e && e.name === "AbortError") break; throw e; }
+      const {done, value} = read;
       if (done) break;
       buf += decoder.decode(value);
       let idx;
       while ((idx = buf.indexOf("\n\n")) >= 0) {
         const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
         if (!line.startsWith("data:")) continue;
-        const evt = JSON.parse(line.slice(5));
-        if (evt.type === "delta") { streamText += evt.text; botMd.innerHTML = streamText ? md(streamText) : '<span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>'; scrollChat(); }
-        if (evt.type === "worker") {
+        let evt;
+        try { evt = JSON.parse(line.slice(5)); } catch (e) { continue; }
+        if (evt.type === "thinking") {
+          thinkingText += evt.text || "";
+          thinkingEl.textContent = thinkingText;
+          thinkingEl.style.display = thinkingText ? "block" : "none";
+          if (!sawFinalDelta) botMd.innerHTML = '<span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>';
+        } else if (evt.type === "delta") {
+          if (!sawFinalDelta && thinkingText) { thinkingText = ""; thinkingEl.style.display = "none"; thinkingEl.textContent = ""; }
+          sawFinalDelta = true;
+          streamText += evt.text;
+          botMd.innerHTML = streamText ? md(streamText) : '<span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>';
+          scrollChat();
+        } else if (evt.type === "worker") {
           const chip = document.createElement("div");
           chip.className = "worker-chip";
           chip.textContent = "Worker " + evt.index + ": " + evt.status + (evt.task ? " — " + evt.task : "");
           workersDiv.appendChild(chip);
           scrollChat();
-        }
-        if (evt.type === "error") { streamText = evt.message; botMd.textContent = evt.message; }
-        if (evt.type === "done" && evt.result) {
+        } else if (evt.type === "error") {
+          if (thinkingText) { thinkingText = ""; thinkingEl.style.display = "none"; }
+          streamText = evt.message;
+          sawFinalDelta = true;
+          botMd.textContent = evt.message;
+        } else if (evt.type === "done" && evt.result) {
+          if (thinkingText) { thinkingEl.style.display = "none"; }
           const d = evt.result;
           const pct = d.cache_hit_pct != null ? d.cache_hit_pct : 0;
           const receipt = fmt(d.cost_usd) + " · " + pct.toFixed(0) + "% cached";
@@ -893,13 +920,33 @@ async function sendChat() {
         }
       }
     }
-  } catch (e) { botMd.textContent = "Network error: " + e; }
-  btn.disabled = false;
-  isStreaming = false;
-  setAgentStatus("Idle", false);
-  updateSendState();
-  refreshHeader();
-  setTimeout(() => refreshAgentStatus(), 600);
+    // If the stream closed without a final delta (e.g. error truncated),
+    // ensure the bubble does not stay empty.
+    if (!sawFinalDelta && thinkingText) {
+      botMd.textContent = thinkingText;
+    } else if (!sawFinalDelta && !streamText) {
+      // No text streamed (empty answer) — keep typing dots cleared.
+      botMd.innerHTML = md(streamText || "");
+    }
+  } catch (e) {
+    if (!e || e.name !== "AbortError") {
+      if (thinkingText) { thinkingEl.style.display = "none"; }
+      botMd.textContent = "Network error: " + e;
+    }
+  } finally {
+    if (reader) {
+      try { reader.cancel(); } catch (e) {}
+      try { reader.releaseLock(); } catch (e) {}
+    }
+    btn.disabled = false;
+    isStreaming = false;
+    if (thinkingEl.parentNode) thinkingEl.remove();
+    setAgentStatus("Idle", false);
+    updateSendState();
+    refreshHeader();
+    setTimeout(() => refreshAgentStatus(), 400);
+    setTimeout(() => refreshAgentStatus(), 900);
+  }
 }
 $("#chat-send").addEventListener("click", sendChat);
 $("#chat-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
