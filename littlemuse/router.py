@@ -31,7 +31,7 @@ ROUTER_SCHEMA = {
 
 INTENTS = {
     "chat", "smalltalk", "remember", "memory_query", "reminder", "help",
-    "skill", "delegate", "artifact", "file_query",
+    "skill", "delegate", "artifact", "file_query", "goal",
 }
 _GREETING = re.compile(
     r"^(hi|hello|hey|yo|good (morning|afternoon|evening))\b", re.I
@@ -82,6 +82,8 @@ def route(text: str, client, skills=None) -> dict:
         return {"intent": "artifact", "needs_tools": True, "effort": "low", "shortcut": True}
     if "search my files" in low:
         return {"intent": "file_query", "needs_tools": True, "effort": "low", "shortcut": True}
+    if "goal" in low:
+        return {"intent": "goal", "needs_tools": True, "effort": "low", "shortcut": True}
 
     res = client.chat(
         "router",

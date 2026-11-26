@@ -16,8 +16,8 @@ AGENT_SYSTEM = (
     STABLE_PREFIX
     + "\nYou may call reminder_create, task_create, automation_create, "
     "reminder_list, reminder_cancel, email_draft, memory_search, memory_write, "
-    "remember_fact, skill_list, skill_load, delegate, artifact_create, or "
-    "file_search. Call a tool before answering questions about the "
+    "remember_fact, skill_list, skill_load, delegate, artifact_create, "
+    "goal_update, or file_search. Call a tool before answering questions about the "
     "household. Use delegate for independent parallel sub-tasks (at most 3). "
     "Use file_search for uploaded files and keep citations. Confirm saves in "
     "one short sentence. Email drafts are never sent directly; they become "
@@ -228,6 +228,24 @@ TOOLS = [
     },
     {
         "type": "function",
+        "name": "goal_update",
+        "description": "Update a goal's progress or toggle a milestone, or add a milestone. Provide goal_id plus optional progress, milestone_title, milestone_done, and new_milestone.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "goal_id": {"type": "integer"},
+                "progress": {"type": ["integer", "null"]},
+                "milestone_title": {"type": ["string", "null"]},
+                "milestone_done": {"type": ["boolean", "null"]},
+                "new_milestone": {"type": ["string", "null"]},
+            },
+            "required": ["goal_id", "progress", "milestone_title", "milestone_done", "new_milestone"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "type": "function",
         "name": "file_search",
         "description": "Search uploaded files (PDF/DOCX/TXT/MD) with local BM25; results include file + chunk citations.",
         "parameters": {
@@ -243,7 +261,7 @@ TOOLS = [
 
 def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None,
                  client=None, skills=None, file_library=None, artifacts=None,
-                 on_progress=None, bucket: str | None = None) -> str:
+                 on_progress=None, bucket: str | None = None, goals=None) -> str:
     """Run one tool. Never raises; returns output text."""
     args = args or {}
     try:
@@ -373,6 +391,50 @@ def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None
                 f"({item['kind']}, {'public' if item['public'] else 'private'}). "
                 "Rendered from an Ember outline locally."
             )
+        if name == "goal_update":
+            if goals is None:
+                return "Error updating goal: goals are not available."
+            try:
+                goal_id = int(args.get("goal_id", 0))
+            except (TypeError, ValueError):
+                return f"No goal with id {args.get('goal_id')}."
+            goal = goals.get(goal_id)
+            if goal is None:
+                return f"No goal with id {goal_id}."
+            notes = []
+            milestone_title = str(args.get("milestone_title") or "").strip()
+            if milestone_title:
+                match = next(
+                    (m for m in goal["milestones"] if m["title"] == milestone_title),
+                    None,
+                )
+                if match is None:
+                    return f"No milestone titled {milestone_title!r} on goal #{goal_id}."
+                done = bool(args.get("milestone_done", True))
+                updated = goals.set_milestone_done(match["id"], done)
+                notes.append(
+                    f"Milestone {'done' if done else 'reopened'}: {milestone_title!r}"
+                )
+                if updated is not None:
+                    goal = updated
+            new_milestone = str(args.get("new_milestone") or "").strip()
+            if new_milestone:
+                goals.add_milestone(goal_id, new_milestone)
+                notes.append(f"Added milestone: {new_milestone!r}")
+            progress = args.get("progress")
+            if progress is not None:
+                goal = goals.update_progress(goal_id, int(progress)) or goal
+                notes.append(f"Progress set to {goal['progress']}%")
+            if not notes:
+                notes.append(
+                    f"Goal #{goal_id} is at {goal['progress']}% "
+                    f"({goal['milestones_done']}/{goal['milestones_total']} milestones)."
+                )
+            return (
+                f"Goal #{goal_id} {goal['title']!r}: {goal['progress']}% "
+                f"({goal['milestones_done']}/{goal['milestones_total']} milestones). "
+                + " ".join(notes)
+            )
         if name == "file_search":
             if file_library is None:
                 return "Error searching files: the file library is not available."
@@ -454,7 +516,7 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
              max_steps: int = MAX_TOOL_STEPS, history: list | None = None,
              scheduler=None, approvals=None, bucket: str | None = None,
              skills=None, file_library=None, artifacts=None,
-             image_data_uri: str | None = None) -> dict:
+             image_data_uri: str | None = None, goals=None) -> dict:
     """Run one chat turn with at most max_steps tool executions."""
     effort = _effort_for(message, decision)
     messages = _base_messages(store, message, history, skills=skills,
@@ -500,7 +562,7 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
                     store, call["name"], call.get("arguments") or {},
                     scheduler=scheduler, approvals=approvals,
                     client=client, skills=skills, file_library=file_library,
-                    artifacts=artifacts, bucket=bucket,
+                    artifacts=artifacts, bucket=bucket, goals=goals,
                 )
                 messages.append(
                     {"type": "function_call_output", "call_id": call["call_id"], "output": output}
@@ -513,7 +575,7 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
                     max_steps: int = MAX_TOOL_STEPS, history: list | None = None,
                     scheduler=None, approvals=None, bucket: str | None = None,
                     skills=None, file_library=None, artifacts=None,
-                    image_data_uri: str | None = None):
+                    image_data_uri: str | None = None, goals=None):
     """Streaming twin of run_turn: yields text deltas, returns the result dict.
 
     Every model call streams through EmberClient.chat_stream (same caps);
@@ -590,7 +652,7 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
 def handle_chat(message: str, client, store, *, decision: dict | None = None,
                 history: list | None = None, scheduler=None, approvals=None,
                 bucket: str | None = None, skills=None, file_library=None,
-                artifacts=None, image_data_uri: str | None = None) -> dict:
+                artifacts=None, image_data_uri: str | None = None, goals=None) -> dict:
     """Full chat path: route, then agent loop or direct call."""
     from .router import route
 
@@ -600,7 +662,7 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
             message, client, store, decision=decision, history=history,
             scheduler=scheduler, approvals=approvals, bucket=bucket,
             skills=skills, file_library=file_library, artifacts=artifacts,
-            image_data_uri=image_data_uri,
+            image_data_uri=image_data_uri, goals=goals,
         )
         result["intent"] = decision["intent"]
         return result

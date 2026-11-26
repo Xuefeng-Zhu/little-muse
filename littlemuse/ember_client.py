@@ -311,6 +311,16 @@ class Ledger:
         val = self._one("SELECT MIN(ts) FROM calls WHERE status='ok'", default=None)
         return None if val is None else float(val)
 
+    def count_feature_today(self, feature: str, day_iso: str | None = None) -> int:
+        day = day_iso or datetime.now(timezone.utc).date().isoformat()
+        val = self._one(
+            "SELECT COUNT(*) FROM calls WHERE status='ok' AND feature=? "
+            "AND substr(ts_iso,1,10)=?",
+            (feature, day),
+            default=0,
+        )
+        return int(val or 0)
+
     def recent(self, limit: int = 50) -> list:
         with self._lock:
             con = self._connect()
@@ -571,8 +581,31 @@ class MockEmber:
                 from .artifacts import SAMPLE_OUTLINE
 
                 text = json.dumps(SAMPLE_OUTLINE)
+            elif "proposals" in (json_schema.get("properties") or {}):
+                text = json.dumps({
+                    "proposals": [
+                        {"action": "merge", "path": "topics/week.md",
+                         "content": "Merged weekly note (mock proposal).",
+                         "note": "Two daily notes overlap; merging keeps one copy."},
+                        {"action": "forget", "path": "USER.md",
+                         "content": "# USER\n\n## Facts\n",
+                         "note": "Temporary demo fact; safe to forget (mock proposal)."},
+                    ]
+                })
             else:
                 text = json.dumps(self._route(user))
+        elif tools and any(isinstance(t, dict) and t.get("type") == "web_search" for t in (tools or [])):
+            text = self._web_search_mock(user, flat)
+        elif "daily briefing" in flat.lower() or "daily-briefing" in (prompt_cache_key or ""):
+            text = self._briefing_mock(user)
+        elif "consolidation" in flat.lower() or "consolidation" in (prompt_cache_key or ""):
+            text = json.dumps({
+                "proposals": [
+                    {"action": "update", "path": "USER.md",
+                     "content": "# USER\n\n## Facts\n- Mock: family prefers short answers.",
+                     "note": "Consolidated preference (mock proposal)."},
+                ]
+            })
         elif self.force_tool_loop and tools:
             tool_calls = [
                 {"call_id": f"call_mock_{self.calls}", "name": "memory_search",
@@ -641,6 +674,12 @@ class MockEmber:
             tool_calls = [
                 {"call_id": f"call_mock_{self.calls}", "name": "skill_load",
                  "arguments": {"name": m.group(1) if m else "weekly-meal-plan"}}
+            ]
+        elif tools and "goal" in user:
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "goal_update",
+                 "arguments": {"goal_id": 1, "progress": 33, "milestone_title": None,
+                               "milestone_done": None, "new_milestone": None}}
             ]
         elif tools and "search my files" in user:
             raw = _last_user_text(messages)
@@ -715,6 +754,20 @@ class MockEmber:
             w in user
             for w in ("allerg", "peanut", "mia", "what", "when", "who", "where", "how")
         )
+
+    @staticmethod
+    def _web_search_mock(user: str, flat: str = "") -> str:
+        topic = (user or "household").strip()[:80] or "household"
+        return (
+            "[Mock web search] Local family digest related to: " + topic + "\n"
+            "- Market prices hold steady this week (mock result).\n"
+            "- Daycare handbook update posted (mock result).\n"
+            "- Peanut-free snack ideas for toddlers (mock result)."
+        )
+
+    @staticmethod
+    def _briefing_mock(user: str) -> str:
+        return "Today: Mia's daycare pickup at 5pm; gentle week ahead for the Lins (mock briefing)."
 
     @staticmethod
     def _describe_image(user: str) -> str:
@@ -978,6 +1031,108 @@ class EmberClient:
             gen, feature, bucket, mode, effort, max_output_tokens, est_input, turn_spent
         )
 
+    # -- M4: opt-in web search under its own sub-budget -------------------------
+    @property
+    def web_search_enabled(self) -> bool:
+        return bool(getattr(self.settings, "web_search", False))
+
+    @property
+    def web_search_fee(self) -> float:
+        price_per_1000 = float(getattr(self.settings, "feed_search_price_per_1000", 2.50))
+        return price_per_1000 / 1000.0
+
+    def web_search(self, feature: str, messages, *, effort: str = "minimal",
+                   max_output_tokens: int = 512, bucket: str | None = None) -> ChatResult:
+        """One Ember web_search call (Responses ``web_search`` tool).
+
+        Only runs when ``LITTLEMUSE_WEB_SEARCH=true``. Enforces the feed
+        sub-budget (default $0.25 total under feature ``feed``) and the
+        per-day query cap (default 4/day), and prices each query at
+        $2.50/1,000 into the ledger on top of token cost."""
+        if effort not in EFFORTS:
+            raise ValueError(
+                f"effort must be one of {EFFORTS} (never 'max'); got {effort!r}"
+            )
+        if not self.web_search_enabled:
+            raise BudgetRefused(
+                "web_search_off",
+                "Web search is off (set LITTLEMUSE_WEB_SEARCH=true to enable it). "
+                "The feed was built from memory, reminders, and inbox instead.",
+            )
+        s = self.settings
+        fee = self.web_search_fee
+        feed_budget = float(getattr(s, "feed_search_budget", 0.25))
+        feed_spent = self.ledger.spent_by_feature().get("feed", {"spent": 0.0})["spent"]
+        est = estimate_cost(estimate_tokens(messages), max_output_tokens) + fee
+        if feed_spent + est > feed_budget:
+            raise BudgetRefused(
+                "feed_sub_budget",
+                f"The feed search budget (${feed_budget:.2f} total) is used up. "
+                "The feed fell back to memory, reminders, and inbox.",
+            )
+        max_per_day = int(getattr(s, "feed_search_max_per_day", 4))
+        used_today = self.ledger.count_feature_today("feed")
+        if used_today >= max_per_day:
+            raise BudgetRefused(
+                "feed_daily_cap",
+                f"The feed search daily cap ({max_per_day} queries/day) is used up. "
+                "The feed fell back to memory, reminders, and inbox.",
+            )
+        mode, effort2, max_out, bucket2, est_input = self._preflight(
+            feature, messages, effort, max_output_tokens, bucket
+        )
+        turn_spent = _turn_spent.get()
+        turn_spent = 0.0 if turn_spent is None else turn_spent
+        t0 = time.monotonic()
+        try:
+            result = self._provider.create(
+                model=s.model,
+                messages=messages,
+                effort=effort2,
+                max_output_tokens=max_out,
+                tools=[{"type": "web_search"}],
+                prompt_cache_key=f"littlemuse-{feature}-v1",
+                prompt_cache_retention=CACHE_RETENTION,
+                json_schema=None,
+            )
+        except BudgetRefused:
+            raise
+        except Exception as exc:
+            latency = (time.monotonic() - t0) * 1000
+            self._record(feature, bucket2, "error", est_input, 0, 0, 0, "standard",
+                         0.0, latency, f"{type(exc).__name__}: {exc}")
+            raise
+        return self._finish(
+            feature, bucket2, result, mode, effort2, max_out, t0, turn_spent,
+            extra_fee=fee,
+        )
+
+    def record_external_query(self, feature: str, fee: float, bucket: str | None = None,
+                              detail: str = "external search query") -> None:
+        """Price an external (non-Ember) source query into the ledger.
+
+        Used for the Exa feed fallback: no token usage, one ledger row
+        under feature ``feed`` carrying the per-query fee, so the feed
+        sub-budget and daily cap still bind."""
+        s = self.settings
+        b = bucket or s.default_bucket
+        feed_budget = float(getattr(s, "feed_search_budget", 0.25))
+        feed_spent = self.ledger.spent_by_feature().get("feed", {"spent": 0.0})["spent"]
+        if feed_spent + fee > feed_budget:
+            raise BudgetRefused(
+                "feed_sub_budget",
+                f"The feed search budget (${feed_budget:.2f} total) is used up. "
+                "The feed fell back to memory, reminders, and inbox.",
+            )
+        max_per_day = int(getattr(s, "feed_search_max_per_day", 4))
+        if self.ledger.count_feature_today("feed") >= max_per_day:
+            raise BudgetRefused(
+                "feed_daily_cap",
+                f"The feed search daily cap ({max_per_day} queries/day) is used up.",
+            )
+        self._record(feature, b, "ok", 0, 0, 0, 0, "standard", float(fee), 0.0, None)
+        _ = detail
+
     def _preflight(self, feature, messages, effort, max_output_tokens, bucket):
         """All budget checks shared by chat() and chat_stream(). Eager.
 
@@ -1039,7 +1194,7 @@ class EmberClient:
             )
         return mode, effort, max_output_tokens, bucket, est_input
 
-    def _finish(self, feature, bucket, result, mode, effort, max_output_tokens, t0, turn_spent):
+    def _finish(self, feature, bucket, result, mode, effort, max_output_tokens, t0, turn_spent, extra_fee: float = 0.0):
         """Price + ledger + turn tracking for a completed provider result."""
         latency = (time.monotonic() - t0) * 1000
         usage = result.usage or {}
@@ -1048,6 +1203,7 @@ class EmberClient:
         out = int(usage.get("output_tokens", 0))
         reasoning = int(usage.get("reasoning_tokens", 0))
         cost, tier = price(inp, cached, out)
+        cost += float(extra_fee or 0.0)  # e.g. web_search per-query fee
         self._record(feature, bucket, "ok", inp, cached, out, reasoning, tier,
                      cost, latency, None)
         if turn_spent is not None and _turn_spent.get() is not None:

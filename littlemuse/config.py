@@ -47,6 +47,13 @@ class Settings:
     undo_window_seconds: float = 3600.0
     automation_per_run_cap: float = 0.005
     scheduler_interval_seconds: float = 15.0
+    # M4: Feed web search (opt-in, own sub-budget) + briefing/consolidation.
+    web_search: bool = False
+    feed_search_budget: float = 0.25
+    feed_search_max_per_day: int = 4
+    feed_search_price_per_1000: float = 2.50
+    briefing_bucket: str = "demo"
+    consolidation_time_of_day: str = "23:00"
 
     @classmethod
     def from_env(cls, env=None) -> "Settings":
@@ -75,6 +82,12 @@ class Settings:
             val = env.get(name)
             return default if val in (None, "") else int(val)
 
+        def b(name, default):
+            val = env.get(name)
+            if val in (None, ""):
+                return default
+            return str(val).lower() in ("1", "true", "yes", "on")
+
         return cls(
             data_dir=data_dir,
             db_path=Path(s("LITTLEMUSE_DB", str(data_dir / "littlemuse.db"))),
@@ -96,6 +109,12 @@ class Settings:
             undo_window_seconds=f("LITTLEMUSE_UNDO_WINDOW_SECONDS", 3600.0),
             automation_per_run_cap=f("LITTLEMUSE_AUTOMATION_PER_RUN_CAP", 0.005),
             scheduler_interval_seconds=f("LITTLEMUSE_SCHEDULER_INTERVAL_SECONDS", 15.0),
+            web_search=b("LITTLEMUSE_WEB_SEARCH", False),
+            feed_search_budget=f("LITTLEMUSE_FEED_SEARCH_BUDGET", 0.25),
+            feed_search_max_per_day=i("LITTLEMUSE_FEED_SEARCH_MAX_PER_DAY", 4),
+            feed_search_price_per_1000=f("LITTLEMUSE_FEED_SEARCH_PRICE_PER_1000", 2.50),
+            briefing_bucket=s("LITTLEMUSE_BRIEFING_BUCKET", "demo"),
+            consolidation_time_of_day=s("LITTLEMUSE_CONSOLIDATION_TIME", "23:00"),
         )
 
 
