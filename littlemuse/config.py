@@ -33,9 +33,17 @@ class Settings:
     per_turn_cap: float = 0.01
     daily_cap: float = 1.0
     bucket_caps: dict = field(
-        default_factory=lambda: {"dev": 2.0, "demo": 5.0, "sim": None}
+        default_factory=lambda: {
+            "dev": 2.0, "demo": 5.0, "sim": None, "automation": 1.0,
+        }
     )
     default_bucket: str = "dev"
+    # M2: rolling-summary + scheduler + undo knobs (env-overridable).
+    summary_threshold_tokens: int = 8000
+    summary_keep_recent: int = 10
+    undo_window_seconds: float = 3600.0
+    automation_per_run_cap: float = 0.005
+    scheduler_interval_seconds: float = 15.0
 
     @classmethod
     def from_env(cls, env=None) -> "Settings":
@@ -57,7 +65,13 @@ class Settings:
             "dev": f("LITTLEMUSE_BUCKET_DEV_CAP", 2.0),
             "demo": f("LITTLEMUSE_BUCKET_DEMO_CAP", 5.0),
             "sim": f("LITTLEMUSE_BUCKET_SIM_CAP", 0.0) or None,
+            "automation": f("LITTLEMUSE_BUCKET_AUTOMATION_CAP", 1.0),
         }
+
+        def i(name, default):
+            val = env.get(name)
+            return default if val in (None, "") else int(val)
+
         return cls(
             data_dir=data_dir,
             db_path=Path(s("LITTLEMUSE_DB", str(data_dir / "littlemuse.db"))),
@@ -71,6 +85,11 @@ class Settings:
             daily_cap=f("LITTLEMUSE_DAILY_CAP", 1.0),
             bucket_caps=bucket_caps,
             default_bucket=s("LITTLEMUSE_BUCKET", "dev"),
+            summary_threshold_tokens=i("LITTLEMUSE_SUMMARY_THRESHOLD_TOKENS", 8000),
+            summary_keep_recent=i("LITTLEMUSE_SUMMARY_KEEP_RECENT", 10),
+            undo_window_seconds=f("LITTLEMUSE_UNDO_WINDOW_SECONDS", 3600.0),
+            automation_per_run_cap=f("LITTLEMUSE_AUTOMATION_PER_RUN_CAP", 0.005),
+            scheduler_interval_seconds=f("LITTLEMUSE_SCHEDULER_INTERVAL_SECONDS", 15.0),
         )
 
 

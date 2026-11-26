@@ -432,6 +432,97 @@ class EmberProvider:
             },
         )
 
+    def stream_create(self, *, model, messages, effort, max_output_tokens, tools=None,
+                      prompt_cache_key=None, prompt_cache_retention=None, json_schema=None):
+        """Stream text deltas; returns the final ProviderResult (StopIteration value)."""
+        from openai import OpenAI
+
+        client = OpenAI(base_url=self.base_url, api_key=self.api_key)
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "input": messages,
+            "reasoning": {"effort": effort},
+            "max_output_tokens": max_output_tokens,
+            "prompt_cache_key": prompt_cache_key,
+            "prompt_cache_retention": prompt_cache_retention,
+            "stream": True,
+        }
+        if tools:
+            kwargs["tools"] = tools
+        if json_schema is not None:
+            kwargs["text"] = {
+                "format": {
+                    "type": "json_schema",
+                    "name": "littlemuse_structured",
+                    "schema": json_schema,
+                    "strict": True,
+                }
+            }
+        stream = client.responses.create(**kwargs)
+        parts: list[str] = []
+        usage: dict | None = None
+        tool_calls: list = []
+        for event in stream:
+            etype = getattr(event, "type", "") or ""
+            if etype == "response.output_text.delta":
+                delta = getattr(event, "delta", "") or ""
+                parts.append(delta)
+                yield delta
+            elif etype == "response.completed":
+                resp = getattr(event, "response", None)
+                if resp is not None:
+                    for item in getattr(resp, "output", []) or []:
+                        if getattr(item, "type", None) == "function_call":
+                            try:
+                                args = json.loads(getattr(item, "arguments", "") or "{}")
+                            except (ValueError, TypeError):
+                                args = {}
+                            tool_calls.append(
+                                {
+                                    "call_id": getattr(item, "call_id", "") or "",
+                                    "name": getattr(item, "name", "") or "",
+                                    "arguments": args,
+                                }
+                            )
+                    usage_obj = getattr(resp, "usage", None)
+                    if usage_obj is not None:
+                        inp = int(getattr(usage_obj, "input_tokens", 0) or 0)
+                        out = int(getattr(usage_obj, "output_tokens", 0) or 0)
+                        cached = int(
+                            getattr(
+                                getattr(usage_obj, "input_tokens_details", None),
+                                "cached_tokens", 0,
+                            )
+                            or 0
+                        )
+                        reasoning = int(
+                            getattr(
+                                getattr(usage_obj, "output_tokens_details", None),
+                                "reasoning_tokens", 0,
+                            )
+                            or 0
+                        )
+                        usage = {
+                            "input_tokens": inp,
+                            "cached_tokens": cached,
+                            "output_tokens": out,
+                            "reasoning_tokens": reasoning,
+                        }
+                break
+            elif etype in ("response.failed", "error"):
+                raise RuntimeError(f"stream failed: {getattr(event, 'response', event)}")
+        if usage is None:
+            text = "".join(parts)
+            usage = {
+                "input_tokens": estimate_tokens(messages),
+                "cached_tokens": 0,
+                "output_tokens": max(0, (len(text) + 3) // 4),
+                "reasoning_tokens": 0,
+            }
+        return ProviderResult(text="".join(parts), tool_calls=tool_calls, usage=usage)
+
+
+
 
 class MockEmber:
     """Test provider: deterministic, realistic fake usage, zero spend.
@@ -512,6 +603,28 @@ class MockEmber:
             },
         )
 
+    def stream_create(self, *, model, messages, effort, max_output_tokens, tools=None,
+                      prompt_cache_key=None, prompt_cache_retention=None, json_schema=None):
+        """Mock streaming: reuse create() once, then yield word chunks.
+
+        Returns the same ProviderResult (StopIteration value); zero spend."""
+        result = self.create(
+            model=model, messages=messages, effort=effort,
+            max_output_tokens=max_output_tokens, tools=tools,
+            prompt_cache_key=prompt_cache_key,
+            prompt_cache_retention=prompt_cache_retention,
+            json_schema=json_schema,
+        )
+        text = result.text or ""
+        words = text.split(" ")
+        for i in range(0, len(words), 3):
+            chunk = " ".join(words[i:i + 3])
+            if i + 3 < len(words):
+                chunk += " "
+            if chunk:
+                yield chunk
+        return result
+
     @staticmethod
     def _route(user: str) -> dict:
         if "remember" in user:
@@ -578,6 +691,19 @@ class ChatResult:
 _turn_spent: contextvars.ContextVar = contextvars.ContextVar(
     "littlemuse_turn_spent", default=None
 )
+
+
+def _chunked_result(result):
+    """Fallback streamer for providers without stream_create: chunk once."""
+    text = result.text or ""
+    words = text.split(" ")
+    for i in range(0, len(words), 3):
+        chunk = " ".join(words[i:i + 3])
+        if i + 3 < len(words):
+            chunk += " "
+        if chunk:
+            yield chunk
+    return result
 
 
 def default_provider(settings):
@@ -683,6 +809,94 @@ class EmberClient:
                 f"effort must be one of {EFFORTS} (never 'max'); got {effort!r}"
             )
         s = self.settings
+        mode, effort, max_output_tokens, bucket, est_input = self._preflight(
+            feature, messages, effort, max_output_tokens, bucket
+        )
+        turn_spent = _turn_spent.get()
+        turn_spent = 0.0 if turn_spent is None else turn_spent
+        t0 = time.monotonic()
+        try:
+            result = self._provider.create(
+                model=s.model,
+                messages=messages,
+                effort=effort,
+                max_output_tokens=max_output_tokens,
+                tools=tools,
+                prompt_cache_key=f"littlemuse-{feature}-v1",
+                prompt_cache_retention=CACHE_RETENTION,
+                json_schema=json_schema,
+            )
+        except BudgetRefused:
+            raise
+        except Exception as exc:  # provider/network error: log, don't spend
+            latency = (time.monotonic() - t0) * 1000
+            self._record(feature, bucket, "error", est_input, 0, 0, 0, "standard",
+                         0.0, latency, f"{type(exc).__name__}: {exc}")
+            raise
+        return self._finish(
+            feature, bucket, result, mode, effort, max_output_tokens, t0, turn_spent
+        )
+
+    def chat_stream(
+        self,
+        feature: str,
+        messages,
+        *,
+        effort: str = "low",
+        max_output_tokens: int = 1024,
+        bucket: str | None = None,
+        tools=None,
+        json_schema=None,
+    ):
+        """Streaming call with the SAME caps/pre-flight as chat().
+
+        Pre-flight runs eagerly (refusals raise immediately, ledger rows
+        recorded). Returns an iterator of text deltas that returns the
+        final ChatResult (StopIteration value) once fully consumed. The
+        ledger is written exactly once, at the end, with full usage."""
+        if effort not in EFFORTS:
+            raise ValueError(
+                f"effort must be one of {EFFORTS} (never 'max'); got {effort!r}"
+            )
+        s = self.settings
+        mode, effort, max_output_tokens, bucket, est_input = self._preflight(
+            feature, messages, effort, max_output_tokens, bucket
+        )
+        turn_spent = _turn_spent.get()
+        turn_spent = 0.0 if turn_spent is None else turn_spent
+        streamer = getattr(self._provider, "stream_create", None)
+        if streamer is None:
+            gen = _chunked_result(
+                self._provider.create(
+                    model=s.model, messages=messages, effort=effort,
+                    max_output_tokens=max_output_tokens, tools=tools,
+                    prompt_cache_key=f"littlemuse-{feature}-v1",
+                    prompt_cache_retention=CACHE_RETENTION,
+                    json_schema=json_schema,
+                )
+            )
+        else:
+            gen = streamer(
+                model=s.model,
+                messages=messages,
+                effort=effort,
+                max_output_tokens=max_output_tokens,
+                tools=tools,
+                prompt_cache_key=f"littlemuse-{feature}-v1",
+                prompt_cache_retention=CACHE_RETENTION,
+                json_schema=json_schema,
+            )
+        return self._stream_wrap(
+            gen, feature, bucket, mode, effort, max_output_tokens, est_input, turn_spent
+        )
+
+    def _preflight(self, feature, messages, effort, max_output_tokens, bucket):
+        """All budget checks shared by chat() and chat_stream(). Eager.
+
+        Returns (mode, effort, max_output_tokens, bucket, est_input) with
+        terse-mode reductions applied. Raises BudgetRefused/TooLargeInput
+        (with a refusal ledger row) exactly as chat() did before."""
+        s = self.settings
         bucket = bucket or s.default_bucket
         mode = self.mode()
         if mode == "readonly":
@@ -735,26 +949,10 @@ class EmberClient:
                 f"The '{bucket}' budget bucket (${bucket_cap:.2f}) is used up. "
                 "Your memory and budget page still work.",
             )
+        return mode, effort, max_output_tokens, bucket, est_input
 
-        t0 = time.monotonic()
-        try:
-            result = self._provider.create(
-                model=s.model,
-                messages=messages,
-                effort=effort,
-                max_output_tokens=max_output_tokens,
-                tools=tools,
-                prompt_cache_key=f"littlemuse-{feature}-v1",
-                prompt_cache_retention=CACHE_RETENTION,
-                json_schema=json_schema,
-            )
-        except BudgetRefused:
-            raise
-        except Exception as exc:  # provider/network error: log, don't spend
-            latency = (time.monotonic() - t0) * 1000
-            self._record(feature, bucket, "error", est_input, 0, 0, 0, "standard",
-                         0.0, latency, f"{type(exc).__name__}: {exc}")
-            raise
+    def _finish(self, feature, bucket, result, mode, effort, max_output_tokens, t0, turn_spent):
+        """Price + ledger + turn tracking for a completed provider result."""
         latency = (time.monotonic() - t0) * 1000
         usage = result.usage or {}
         inp = int(usage.get("input_tokens", 0))
@@ -782,6 +980,33 @@ class EmberClient:
             mode=mode,
             effort=effort,
             max_output_tokens=max_output_tokens,
+        )
+
+    def _stream_wrap(self, gen, feature, bucket, mode, effort, max_output_tokens, est_input, turn_spent):
+        """Drive a provider delta generator; ledger once, at the end."""
+        t0 = time.monotonic()
+        result = None
+        while True:
+            try:
+                delta = next(gen)
+            except StopIteration as stop:
+                result = stop.value
+                break
+            except BudgetRefused:
+                raise
+            except Exception as exc:
+                latency = (time.monotonic() - t0) * 1000
+                self._record(feature, bucket, "error", est_input, 0, 0, 0, "standard",
+                             0.0, latency, f"{type(exc).__name__}: {exc}")
+                raise
+            yield delta
+        if result is None:
+            result = ProviderResult(text="", usage={
+                "input_tokens": est_input, "cached_tokens": 0,
+                "output_tokens": 0, "reasoning_tokens": 0,
+            })
+        return self._finish(
+            feature, bucket, result, mode, effort, max_output_tokens, t0, turn_spent
         )
 
     def _record(self, feature, bucket, status, inp, cached, out, reasoning,
