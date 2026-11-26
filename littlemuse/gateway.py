@@ -27,7 +27,7 @@ import time
 
 DEFAULT_LIST_URL = "https://api.sprites.dev/v1/gateway/list"
 CACHE_TTL_SECONDS = 600.0  # refresh on demand and every 10 minutes
-FETCH_TIMEOUT_SECONDS = 2.0  # short: off-Sprite must fail fast
+FETCH_TIMEOUT_SECONDS = 5.0
 
 _lock = threading.Lock()
 _cache: dict = {}

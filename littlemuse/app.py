@@ -177,6 +177,10 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     store = store or MemoryStore(settings.memory_dir)
     ensure_seed(store)
     if client is None:
+        if (settings.provider or "auto") in ("auto", "gateway"):
+            # Discover the Fly gateway before choosing the provider; off-Sprite
+            # this returns {} quickly and auto falls back to key or mock.
+            gateway.get_gateway_map()
         client = EmberClient(settings, ledger=ledger, provider=default_provider(settings))
     else:
         client.ledger = ledger
