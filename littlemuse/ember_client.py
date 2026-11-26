@@ -958,7 +958,7 @@ class MockEmber:
 
     @staticmethod
     def _briefing_mock(user: str) -> str:
-        return "Today: Mia's daycare pickup at 5pm; gentle week ahead for the Lins (mock briefing)."
+        return "Today: Mia's daycare pickup at 5pm; gentle week ahead for the Lins."
 
     @staticmethod
     def _describe_image(user: str) -> str:

@@ -340,6 +340,18 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     def app_js():
         return FileResponse(str(STATIC_DIR / "app.js"), media_type="text/javascript")
 
+    @app.get("/static/avatar-96.png")
+    def avatar_96():
+        return FileResponse(str(STATIC_DIR / "avatar-96.png"), media_type="image/png")
+
+    @app.get("/static/avatar-192.png")
+    def avatar_192():
+        return FileResponse(str(STATIC_DIR / "avatar-192.png"), media_type="image/png")
+
+    @app.get("/static/avatar-512.png")
+    def avatar_512():
+        return FileResponse(str(STATIC_DIR / "avatar-512.png"), media_type="image/png")
+
     @app.get("/api/health")
     def health():
         report = describe_provider(settings)
