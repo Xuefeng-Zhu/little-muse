@@ -21,7 +21,7 @@
   h1 { font-family: Georgia, "Iowan Old Style", serif; font-size: 28px; margin: 0; }
   h1 .sub { font-size: 14px; font-family: inherit; color: var(--sage); }
   .tag { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--card); }
-  nav { display: flex; gap: 8px; padding: 12px 24px 0; }
+  nav { display: flex; gap: 8px; padding: 12px 24px 0; flex-wrap: wrap; }
   nav button {
     font: inherit; cursor: pointer; border: 1px solid var(--line);
     background: var(--card); color: var(--ink); padding: 8px 18px;
@@ -40,7 +40,7 @@
   .msg.bot { align-self: flex-start; background: #efe6d0; border-bottom-left-radius: 6px; }
   .receipt { font-size: 12px; color: var(--amber); margin-top: 6px; font-variant-numeric: tabular-nums; }
   .row { display: flex; gap: 8px; margin-top: 12px; }
-  input[type="text"], textarea {
+  input[type="text"], textarea, input[type="datetime-local"], select {
     font: inherit; padding: 9px 12px; border: 1px solid var(--line);
     border-radius: 8px; background: #fff; width: 100%;
   }
@@ -49,10 +49,19 @@
     color: #fff; padding: 9px 20px; border-radius: 8px; white-space: nowrap;
   }
   button.go:disabled { opacity: .55; cursor: default; }
+  button.secondary {
+    font: inherit; cursor: pointer; border: 1px solid var(--line);
+    background: var(--card); padding: 8px 14px; border-radius: 8px; white-space: nowrap;
+  }
   .mem { display: grid; grid-template-columns: 240px 1fr; gap: 12px; }
   .mem ul { list-style: none; margin: 0; padding: 0; font-size: 14px; }
   .mem li { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
   .mem li:hover { background: #efe6d0; }
+  .chatwrap { display: grid; grid-template-columns: 200px 1fr; gap: 12px; }
+  .chatlist li { padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .chatlist li:hover { background: #efe6d0; }
+  .chatlist li.active { background: var(--clay); color: white; }
+  .small { font-size: 13px; color: #6b6259; }
   .big { font-family: Georgia, serif; font-size: 30px; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
   td, th { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
@@ -62,6 +71,10 @@
   .mode { font-weight: 700; } .mode.terse { color: var(--amber); } .mode.readonly { color: var(--red); }
   #banner { display: none; background: #f8e6dd; border: 1px solid var(--red); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
   pre { white-space: pre-wrap; margin: 0; font-size: 14px; }
+  .pill { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+  .pill.late { background: #f8e6dd; border-color: var(--red); color: var(--red); }
+  .pill.pending { background: #fdf6df; }
+  .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -72,6 +85,9 @@
 </header>
 <nav role="tablist">
   <button role="tab" data-tab="chat" aria-selected="true">Chat</button>
+  <button role="tab" data-tab="timeline" aria-selected="false">Timeline</button>
+  <button role="tab" data-tab="reminders" aria-selected="false">Reminders</button>
+  <button role="tab" data-tab="inbox" aria-selected="false">Inbox</button>
   <button role="tab" data-tab="memory" aria-selected="false">Memory</button>
   <button role="tab" data-tab="budget" aria-selected="false">Budget</button>
 </nav>
@@ -79,12 +95,100 @@
   <div id="banner"></div>
 
   <section class="tab active" id="tab-chat" role="tabpanel">
-    <div id="chat-log" class="card">
-      <div class="msg bot">Hi, I am Little Muse. I run on a $10 budget — every answer shows its cost receipt below it. Try asking about Mia, or type &quot;remember I like oat milk&quot;.</div>
+    <div class="chatwrap">
+      <div class="card">
+        <strong>Chats</strong>
+        <ul class="chatlist" id="chat-list" style="margin-top:8px; list-style:none; padding:0"></ul>
+        <div class="row"><input type="text" id="chat-new-name" placeholder="New chat name…"><button class="go" id="chat-add">＋</button></div>
+        <div class="row">
+          <button class="secondary" id="chat-rename">Rename</button>
+          <button class="secondary" id="chat-archive">Archive</button>
+        </div>
+      </div>
+      <div>
+        <div id="chat-log" class="card">
+          <div class="msg bot">Hi, I am Little Muse. I run on a $10 budget — every answer shows its cost receipt below it. Try asking about Mia, or type &quot;remember I like oat milk&quot;, or &quot;remind me to pick up the cake&quot;.</div>
+        </div>
+        <div class="row">
+          <input type="text" id="chat-input" placeholder="Ask about the household…" aria-label="Chat message">
+          <button class="go" id="chat-send">Send</button>
+        </div>
+      </div>
     </div>
-    <div class="row">
-      <input type="text" id="chat-input" placeholder="Ask about the household…" aria-label="Chat message">
-      <button class="go" id="chat-send">Send</button>
+  </section>
+
+  <section class="tab" id="tab-timeline" role="tabpanel">
+    <div class="card">
+      <strong>Timeline</strong>
+      <div class="actions">
+        <button class="go" id="tl-checkpoint">Snapshot data</button>
+        <button class="secondary" id="tl-undo">Undo last change</button>
+      </div>
+      <div class="small" id="tl-status" style="margin-top:8px"></div>
+      <div id="tl-events" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-reminders" role="tabpanel">
+    <div class="card">
+      <strong>New reminder / task / automation</strong>
+      <div class="row"><input type="text" id="rem-title" placeholder="Title (e.g. Pick up the cake)"></div>
+      <div class="row"><input type="text" id="rem-body" placeholder="Message or automation prompt"></div>
+      <div class="row">
+        <select id="rem-kind">
+          <option value="reminder">Reminder</option>
+          <option value="task">Recurring task</option>
+          <option value="automation">Automation</option>
+        </select>
+        <select id="rem-sched">
+          <option value="once">Once</option>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="cron">Cron</option>
+        </select>
+      </div>
+      <div class="row"><input type="datetime-local" id="rem-when" aria-label="First run"></div>
+      <div class="row"><input type="text" id="rem-time" placeholder="Time of day HH:MM (daily/weekly)"></div>
+      <div class="row"><input type="text" id="rem-weekday" placeholder="Weekday 0-6 Mon=0 (weekly)"></div>
+      <div class="row"><input type="text" id="rem-cron" placeholder="Cron, e.g. 0 9 * * 1 (Mondays 9am)"></div>
+      <div class="row"><button class="go" id="rem-create">Create</button></div>
+    </div>
+    <div class="card">
+      <strong>Reminders, tasks &amp; automations</strong>
+      <div id="rem-list" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>Recent deliveries</strong>
+      <div id="rem-deliveries" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-inbox" role="tabpanel">
+    <div class="card">
+      <strong>Demo inbox (fictional — the Lin family)</strong>
+      <div id="inbox-list" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>Approval queue</strong>
+      <div class="small">Nothing leaves the app or changes data without approval. Edit, approve, or decline each proposal below.</div>
+      <div id="approval-list" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>Propose an action</strong>
+      <div class="row"><select id="ap-kind">
+        <option value="email_draft">Email draft</option>
+        <option value="reminder">Reminder</option>
+        <option value="task">Task</option>
+        <option value="memory_write">Memory change</option>
+        <option value="memory_remember">Remember a fact</option>
+      </select></div>
+      <div class="row"><input type="text" id="ap-title" placeholder="Title"></div>
+      <div class="row"><textarea id="ap-payload" rows="4" placeholder='Payload JSON, e.g. {"to":"…","subject":"…","body":"…"} for email_draft'></textarea></div>
+      <div class="row"><button class="go" id="ap-propose">Propose</button></div>
+    </div>
+    <div class="card">
+      <strong>Outbox (demo mode: nothing is really sent)</strong>
+      <div id="outbox-list" style="margin-top:10px"></div>
     </div>
   </section>
 
@@ -133,16 +237,28 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => "$" + Number(n).toFixed(4);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function api(path, opts) {
+  const res = await fetch(path, opts || {});
+  return await res.json();
+}
+async function post(path, body) {
+  return await api(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+}
 function showTab(name) {
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
   if (name === "budget") loadBudget();
   if (name === "memory") loadFiles();
+  if (name === "chat") loadChats();
+  if (name === "timeline") loadTimeline();
+  if (name === "reminders") loadReminders();
+  if (name === "inbox") loadInbox();
 }
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
 async function refreshHeader() {
-  const b = await (await fetch("/api/budget")).json();
+  const b = await api("/api/budget");
   $("#mode-tag").textContent = "mode: " + b.mode;
   $("#mode-tag").className = "tag mode " + (b.mode === "readonly" ? "readonly" : b.mode === "terse" ? "terse" : "");
   $("#spend-tag").textContent = "spent " + fmt(b.spent) + " of " + fmt(b.hard_stop);
@@ -153,6 +269,53 @@ async function refreshHeader() {
   } else banner.style.display = "none";
   return b;
 }
+
+/* ---- chats ---- */
+let currentChat = null;
+async function loadChats() {
+  const data = await api("/api/chats");
+  const ul = $("#chat-list"); ul.innerHTML = "";
+  (data.chats || []).forEach(c => {
+    const li = document.createElement("li");
+    li.textContent = c.name + (c.is_main ? " (main)" : "");
+    if (c.id === currentChat) li.className = "active";
+    li.addEventListener("click", () => { currentChat = c.id; loadChats(); loadChatMessages(); });
+    ul.appendChild(li);
+  });
+  if (currentChat == null && data.chats && data.chats.length) {
+    currentChat = data.chats[0].id;
+  }
+}
+async function loadChatMessages() {
+  if (currentChat == null) return;
+  const d = await api("/api/chats/" + currentChat);
+  const log = $("#chat-log"); log.innerHTML = "";
+  (d.messages || []).forEach(m => addMsg(m.content, m.role === "user" ? "user" : "bot"));
+  if (d.chat && d.chat.summary) {
+    const s = document.createElement("div"); s.className = "small";
+    s.textContent = "Earlier turns summarized: " + d.chat.summary;
+    log.appendChild(s);
+  }
+}
+$("#chat-add").addEventListener("click", async () => {
+  const name = $("#chat-new-name").value.trim() || "Untitled chat";
+  const c = await post("/api/chats", {name});
+  currentChat = c.id; $("#chat-new-name").value = "";
+  loadChats(); loadChatMessages();
+});
+$("#chat-rename").addEventListener("click", async () => {
+  if (currentChat == null) return;
+  const name = prompt("New name for this chat:");
+  if (!name || !name.trim()) return;
+  await post(`/api/chats/${currentChat}/rename`, {name: name.trim()});
+  loadChats();
+});
+$("#chat-archive").addEventListener("click", async () => {
+  if (currentChat == null) return;
+  await post(`/api/chats/${currentChat}/archive`);
+  currentChat = null; $("#chat-log").innerHTML = "";
+  loadChats();
+});
 function addMsg(text, who, receipt) {
   const log = $("#chat-log");
   const div = document.createElement("div");
@@ -166,36 +329,183 @@ function addMsg(text, who, receipt) {
   }
   log.appendChild(div);
   log.scrollTop = log.scrollHeight;
+  return div;
 }
 async function sendChat() {
   const input = $("#chat-input"), btn = $("#chat-send");
   const message = input.value.trim();
   if (!message || btn.disabled) return;
+  if (currentChat == null) { await loadChats(); }
+  if (currentChat == null) { addMsg("Create a chat first.", "bot"); return; }
   input.value = ""; btn.disabled = true; btn.textContent = "…";
   addMsg(message, "user");
+  const botDiv = addMsg("", "bot");
+  let streamText = "";
   try {
-    const res = await fetch("/api/chat", {
+    const res = await fetch(`/api/chats/${currentChat}/stream`, {
       method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({message})
     });
-    const data = await res.json();
-    if (data.error) { addMsg("Error: " + data.error, "bot"); }
-    else {
-      const u = data.usage || {};
-      const pct = data.cache_hit_pct != null ? data.cache_hit_pct : 0;
-      const receipt = fmt(data.cost_usd) + " · " + pct.toFixed(0) + "% cached · "
-        + (u.input_tokens != null ? (u.input_tokens + " in / " + u.output_tokens + " out") : "refused") + " · mode " + data.mode;
-      addMsg(data.content, "bot", receipt);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value);
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
+        if (!line.startsWith("data:")) continue;
+        const evt = JSON.parse(line.slice(5));
+        if (evt.type === "delta") { streamText += evt.text; botDiv.firstChild.textContent = streamText || "..."; }
+        if (evt.type === "error") { streamText = evt.message; botDiv.firstChild.textContent = evt.message; }
+        if (evt.type === "done" && evt.result) {
+          const d = evt.result; const u = d.usage || {};
+          const pct = d.cache_hit_pct != null ? d.cache_hit_pct : 0;
+          let receipt = fmt(d.cost_usd) + " · " + pct.toFixed(0) + "% cached · "
+            + (u.input_tokens != null ? (u.input_tokens + " in / " + u.output_tokens + " out") : "")
+            + " · mode " + d.mode;
+          let r = document.createElement("div"); r.className = "receipt"; r.textContent = receipt;
+          botDiv.appendChild(r);
+        }
+      }
     }
-  } catch (e) { addMsg("Network error: " + e, "bot"); }
+  } catch (e) { botDiv.firstChild.textContent = "Network error: " + e; }
   btn.disabled = false; btn.textContent = "Send";
   refreshHeader();
 }
 $("#chat-send").addEventListener("click", sendChat);
 $("#chat-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
 
+/* ---- timeline ---- */
+async function loadTimeline() {
+  const d = await api("/api/timeline");
+  const box = $("#tl-events"); box.innerHTML = "";
+  (d.events || []).forEach(e => {
+    const div = document.createElement("div");
+    div.textContent = new Date(e.ts * 1000).toISOString().slice(0, 19).replace("T", " ")
+      + " · " + e.kind + " · " + e.summary;
+    box.appendChild(div);
+  });
+  const c = d.checkpoint;
+  $("#tl-status").textContent = c
+    ? `Latest checkpoint #${c.id}: ${c.label} (${new Date(c.ts * 1000).toISOString().slice(0,19)})`
+    : "No checkpoints yet.";
+}
+$("#tl-checkpoint").addEventListener("click", async () => {
+  await post("/api/timeline/checkpoint"); loadTimeline();
+});
+$("#tl-undo").addEventListener("click", async () => {
+  const d = await post("/api/timeline/undo");
+  $("#tl-status").textContent = d.error ? d.error : `Restored checkpoint #${d.restored.id}.`;
+  loadTimeline();
+});
+
+/* ---- reminders ---- */
+async function loadReminders() {
+  await post("/api/schedule/tick");
+  const d = await api("/api/reminders");
+  const box = $("#rem-list"); box.innerHTML = "";
+  const rows = (await api("/api/schedule")).items || [];
+  rows.forEach(i => {
+    const div = document.createElement("div");
+    div.innerHTML = esc(`#${i.id} [${i.kind}/${i.schedule_kind}] ${i.title}`)
+      + `<span class="pill">${i.status}</span>`
+      + `<span class="pill">next ${new Date(i.next_run * 1000).toISOString().slice(0,16).replace("T"," ")}</span>`;
+    if (i.status === "active") {
+      const b = document.createElement("button");
+      b.className = "secondary"; b.textContent = "Cancel";
+      b.addEventListener("click", async () => { await post(`/api/schedule/${i.id}/cancel`); loadReminders(); });
+      div.appendChild(b);
+    }
+    box.appendChild(div);
+  });
+  const db = $("#rem-deliveries"); db.innerHTML = "";
+  (d.deliveries || []).forEach(x => {
+    const div = document.createElement("div");
+    div.textContent = `${new Date(x.ts * 1000).toISOString().slice(0,19).replace("T"," ")} · ${x.kind} · ${x.title} · ${x.note || ""}`;
+    if (x.late) { const p = document.createElement("span"); p.className = "pill late"; p.textContent = "late"; div.appendChild(p); }
+    db.appendChild(div);
+  });
+}
+$("#rem-create").addEventListener("click", async () => {
+  const sched = $("#rem-sched").value;
+  const when = $("#rem-when").value;
+  const body = {
+    kind: $("#rem-kind").value,
+    title: $("#rem-title").value.trim(),
+    body: $("#rem-body").value.trim(),
+    schedule_kind: sched,
+    run_at: sched === "once" && when ? new Date(when).toISOString() : null,
+    time_of_day: $("#rem-time").value.trim() || null,
+    weekday: $("#rem-weekday").value.trim() ? Number($("#rem-weekday").value) : null,
+    cron: $("#rem-cron").value.trim() || null,
+  };
+  if (!body.title) return;
+  const r = await post("/api/schedule", body);
+  if (r.error) alert(r.error); else loadReminders();
+});
+
+/* ---- inbox + approvals ---- */
+async function loadInbox() {
+  const d = await api("/api/inbox");
+  const inbox = $("#inbox-list"); inbox.innerHTML = "";
+  (d.emails || []).forEach(e => {
+    const div = document.createElement("div");
+    div.innerHTML = `<strong>${esc(e.subject)}</strong> <span class="small">from ${esc(e.from_addr)}</span><br>${esc(e.body)}`;
+    inbox.appendChild(div);
+  });
+  const list = $("#approval-list"); list.innerHTML = "";
+  (d.approvals || []).forEach(a => {
+    const div = document.createElement("div");
+    div.innerHTML = `<strong>#${a.id} ${esc(a.kind)}: ${esc(a.title)}</strong> <span class="pill pending">${esc(a.status)}</span>`;
+    const payload = document.createElement("pre");
+    payload.textContent = JSON.stringify(a.payload);
+    div.appendChild(payload);
+    if (a.status === "pending") {
+      const edit = document.createElement("button");
+      edit.className = "secondary"; edit.textContent = "Edit payload";
+      edit.addEventListener("click", async () => {
+        const raw = prompt("Payload JSON:", JSON.stringify(a.payload));
+        if (!raw) return;
+        let parsed; try { parsed = JSON.parse(raw); } catch (e) { alert("Invalid JSON"); return; }
+        await post(`/api/approvals/${a.id}/edit`, {payload: parsed});
+        loadInbox();
+      });
+      const ok = document.createElement("button");
+      ok.className = "go"; ok.textContent = "Approve";
+      ok.addEventListener("click", async () => { await post(`/api/approvals/${a.id}/approve`); loadInbox(); refreshHeader(); });
+      const no = document.createElement("button");
+      no.className = "secondary"; no.textContent = "Decline";
+      no.addEventListener("click", async () => { await post(`/api/approvals/${a.id}/decline`); loadInbox(); });
+      const actions = document.createElement("div"); actions.className = "actions";
+      actions.append(edit, ok, no); div.appendChild(actions);
+    } else if (a.note) {
+      const n = document.createElement("div"); n.className = "small"; n.textContent = a.note;
+      div.appendChild(n);
+    }
+    list.appendChild(div);
+  });
+  const ob = $("#outbox-list"); ob.innerHTML = "";
+  (d.outbox || []).forEach(m => {
+    const div = document.createElement("div");
+    div.textContent = `To ${m.to} — ${m.subject} (via ${m.via})`;
+    ob.appendChild(div);
+  });
+  if (!(d.outbox || []).length) ob.textContent = "Nothing sent yet.";
+}
+$("#ap-propose").addEventListener("click", async () => {
+  let payload = {};
+  const raw = $("#ap-payload").value.trim();
+  if (raw) { try { payload = JSON.parse(raw); } catch (e) { alert("Invalid JSON payload"); return; } }
+  const r = await post("/api/approvals", {kind: $("#ap-kind").value, title: $("#ap-title").value.trim(), payload});
+  if (r.error) alert(r.error); else loadInbox();
+});
+
+/* ---- memory (M1) ---- */
 async function loadFiles() {
-  const data = await (await fetch("/api/memory/files")).json();
+  const data = await api("/api/memory/files");
   const ul = $("#file-list"); ul.innerHTML = "";
   data.files.forEach(f => {
     const li = document.createElement("li");
@@ -209,7 +519,7 @@ async function loadFiles() {
 }
 $("#mem-search").addEventListener("click", async () => {
   const q = $("#mem-q").value.trim(); if (!q) return;
-  const data = await (await fetch("/api/memory/search?q=" + encodeURIComponent(q))).json();
+  const data = await api("/api/memory/search?q=" + encodeURIComponent(q));
   const box = $("#mem-results"); box.innerHTML = "";
   (data.results || []).forEach(r => {
     const div = document.createElement("div");
@@ -220,15 +530,17 @@ $("#mem-search").addEventListener("click", async () => {
 });
 $("#fact-save").addEventListener("click", async () => {
   const fact = $("#fact-input").value.trim(); if (!fact) return;
-  await fetch("/api/memory/remember", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({fact})});
+  await post("/api/memory/remember", {fact});
   $("#fact-input").value = ""; loadFiles();
 });
 $("#wf-save").addEventListener("click", async () => {
   const path = $("#wf-path").value.trim(), content = $("#wf-content").value;
   if (!path) return;
-  await fetch("/api/memory/write", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({path, content})});
+  await post("/api/memory/write", {path, content});
   $("#wf-content").value = ""; loadFiles();
 });
+
+/* ---- budget (M1) ---- */
 function table(rows, headers) {
   if (!rows.length) return "<div>No calls yet.</div>";
   let h = "<table><thead><tr>" + headers.map(x => "<th>" + x + "</th>").join("") + "</tr></thead><tbody>";
@@ -257,16 +569,17 @@ async function loadBudget() {
   $("#b-buckets").innerHTML = table(
     Object.entries(b.per_bucket).map(([k, v]) => [k, fmt(v.spent), v.calls]),
     ["Bucket", "Spent", "Calls"]);
-  const ledger = await (await fetch("/api/ledger?limit=15")).json();
+  const ledger = await api("/api/ledger?limit=15");
   $("#b-recent").innerHTML = table(
     (ledger.calls || []).map(c => [c.ts_iso.slice(0, 19).replace("T", " "), c.feature, fmt(c.cost_usd), c.status]),
     ["Time (UTC)", "Feature", "Cost", "Status"]);
 }
 $("#b-reset").addEventListener("click", async () => {
-  await fetch("/api/budget/reset", {method: "POST"});
+  await post("/api/budget/reset");
   loadBudget();
 });
 refreshHeader();
+loadChats();
 </script>
 </body>
 </html>
