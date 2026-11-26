@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 from pydantic import BaseModel
 
 from .agent import handle_chat, run_turn_stream
+from .avatar import AvatarStore
 from .approvals import ApprovalStore
 from .artifacts import ArtifactStore, generate_outline
 from .briefing import BriefingStore
@@ -93,6 +94,13 @@ STATIC_DIR = Path(__file__).parent / "static"
 class ChatRequest(BaseModel):
     message: str
     image: str | None = None  # data URI; downscaled before the model call
+
+
+class AvatarUpdateRequest(BaseModel):
+    kind: str | None = None
+    character: str | None = None
+    color: str | None = None
+    name: str | None = None
 
 
 class SkillRequest(BaseModel):
@@ -207,6 +215,8 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     feed_store.ensure()
     briefings = BriefingStore(settings.db_path)
     briefings.ensure()
+    avatar_store = AvatarStore(settings.db_path, settings.data_dir)
+    avatar_store.ensure()
     main_chat = chats.ensure_main()
 
     # In-flight work registry for the header status line: an active chat
@@ -241,7 +251,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                 prompt, client, store, scheduler=scheduler,
                 approvals=approvals, bucket="automation",
                 skills=skills, file_library=file_library, artifacts=artifacts,
-                goals=goals,
+                goals=goals, avatar_store=avatar_store,
             )
         except BudgetRefused as exc:
             note = f"Automation '{item['title']}' refused: {exc.friendly}"
@@ -314,6 +324,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     app.state.ideas = ideas_store
     app.state.feed = feed_store
     app.state.briefings = briefings
+    app.state.avatar_store = avatar_store
     app.state.client = client
     app.state.store = store
 
@@ -340,6 +351,10 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     def app_js():
         return FileResponse(str(STATIC_DIR / "app.js"), media_type="text/javascript")
 
+    @app.get("/static/avatar.js")
+    def avatar_js():
+        return FileResponse(str(STATIC_DIR / "avatar.js"), media_type="text/javascript")
+
     @app.get("/static/avatar-96.png")
     def avatar_96():
         return FileResponse(str(STATIC_DIR / "avatar-96.png"), media_type="image/png")
@@ -351,6 +366,41 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     @app.get("/static/avatar-512.png")
     def avatar_512():
         return FileResponse(str(STATIC_DIR / "avatar-512.png"), media_type="image/png")
+
+    @app.get("/api/profile/avatar")
+    def avatar_get():
+        return avatar_store.get()
+
+    @app.put("/api/profile/avatar")
+    def avatar_put(body: AvatarUpdateRequest):
+        try:
+            updated = avatar_store.update(
+                character=body.character, color=body.color,
+                name=body.name, kind=body.kind,
+            )
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        timeline.log("avatar", f"Avatar updated ({updated['character']}, {updated['name']})", None)
+        return updated
+
+    @app.post("/api/profile/avatar/photo")
+    async def avatar_photo(file: UploadFile):
+        data = await file.read()
+        try:
+            updated = avatar_store.save_photo(data, file.filename or "")
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        timeline.log("avatar", "Avatar photo uploaded", None)
+        return updated
+
+    @app.get("/api/profile/avatar/photo")
+    def avatar_photo_get():
+        path = avatar_store.photo_path()
+        if path is None or not path.is_file():
+            return JSONResponse({"error": "no avatar photo"}, status_code=404)
+        media = {".png": "image/png", ".jpg": "image/jpeg",
+                 ".webp": "image/webp"}.get(path.suffix, "image/png")
+        return FileResponse(str(path), media_type=media)
 
     @app.get("/api/health")
     def health():
@@ -442,7 +492,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                 result = handle_chat(
                     message, client, store, scheduler=scheduler, approvals=approvals,
                     skills=skills, file_library=file_library, artifacts=artifacts,
-                    image_data_uri=image_uri, goals=goals,
+                    image_data_uri=image_uri, goals=goals, avatar_store=avatar_store,
                 )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
@@ -528,7 +578,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     message, client, store, history=history,
                     scheduler=scheduler, approvals=approvals,
                     skills=skills, file_library=file_library, artifacts=artifacts,
-                    image_data_uri=image_uri, goals=goals,
+                    image_data_uri=image_uri, goals=goals, avatar_store=avatar_store,
                 )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
@@ -600,7 +650,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     message, client, store, decision=decision, history=history,
                     scheduler=scheduler, approvals=approvals,
                     skills=skills, file_library=file_library, artifacts=artifacts,
-                    image_data_uri=image_uri, goals=goals,
+                    image_data_uri=image_uri, goals=goals, avatar_store=avatar_store,
                 )
                 while True:
                     try:
