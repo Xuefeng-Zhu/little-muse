@@ -18,7 +18,7 @@ import { MemoryScreen } from './screens/MemoryScreen';
 import { SkillsScreen } from './screens/SkillsScreen';
 import { BudgetScreen } from './screens/BudgetScreen';
 import { useAppStore, applyTheme } from './store/store';
-import { preloadBoone } from './avatar/Avatar';
+import { preloadAvatar, preloadPickerIdles } from './avatar/avatarChars';
 import * as api from './api';
 
 export function App() {
@@ -34,7 +34,8 @@ export function App() {
   const setNow = useAppStore((s) => s.setNow);
 
   React.useEffect(() => { applyTheme(theme); }, [theme]);
-  React.useEffect(() => { preloadBoone(); }, []);
+  const profileChar = useAppStore((s) => s.profile.character);
+  React.useEffect(() => { preloadAvatar(profileChar || 'boone'); preloadPickerIdles(); }, [profileChar]);
   React.useEffect(() => {
     api.setApiErrorHandler((msg) => setErr(msg));
     void (async () => {
@@ -80,9 +81,9 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <a className="skip" href="#chat-input">Skip to chat</a>
+      <a className="skip" href="#main-content">Skip to content</a>
       <Sidebar route={route} onNavigate={go} />
-      <main className="content">
+      <main className="content" id="main-content" tabIndex={-1}>
         <Header onOpenStatus={() => setStatusOpen(true)} />
         <div className={`banner${banner ? ' show' : ''}`} role="status">{banner ?? ''}</div>
         {err && <div className="err" role="alert">{err} <button className="link-btn" onClick={() => setErr(null)}>Dismiss</button></div>}

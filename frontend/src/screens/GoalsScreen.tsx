@@ -56,7 +56,7 @@ export function GoalsScreen() {
     const isDone = g.progress >= 100;
     const next = (g.milestones || []).find((m) => !m.done);
     return (
-      <div key={g.id} className="list-row" role="button" tabIndex={0} aria-label={`Open ${g.title}`} onClick={() => setDetail(g)} onKeyDown={(e) => { if (e.key === 'Enter') setDetail(g); }} style={{ cursor: 'pointer' }}>
+      <div key={g.id} className="list-row" role="button" tabIndex={0} aria-label={`Open ${g.title}`} onClick={() => setDetail(g)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetail(g); } }} style={{ cursor: 'pointer' }}>
         <button className={`row-check${isDone ? ' checked' : ''}`} role="checkbox" aria-checked={isDone} aria-label={`${isDone ? 'Reopen ' : 'Complete '}${g.title}`} onClick={(e) => { e.stopPropagation(); void toggle(g); }}>
           {isDone ? '✓' : ''}
         </button>
@@ -101,10 +101,10 @@ export function GoalsScreen() {
 
       <Sheet open={createOpen} onClose={() => setCreateOpen(false)} label="New goal">
         <SheetHeader title="New goal" onClose={() => setCreateOpen(false)} onSave={() => void addGoal()} />
-        <label className="form-label">Category</label>
-        <div className="chip-row" role="radiogroup" aria-label="Goal category">
+        <span className="form-label" id="goal-cat-label">Category</span>
+        <div className="chip-row" role="radiogroup" aria-labelledby="goal-cat-label">
           {CATEGORIES.map((c) => (
-            <button key={c} type="button" className="chip" aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>
+            <button key={c} type="button" className="chip" role="radio" aria-checked={category === c} onClick={() => setCategory(c)}>{c}</button>
           ))}
         </div>
         <label className="form-label" htmlFor="goal-title">Title</label>

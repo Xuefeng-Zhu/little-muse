@@ -137,7 +137,7 @@ export function HomeScreen() {
           subtitle={`${Number(b.cache_hit_pct || 0).toFixed(0)}% cached`}
           trailing={
             <span className="budget-ring" aria-hidden="true" style={{ marginLeft: 0 }}>
-              <svg viewBox="0 0 24 24"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className="ring-fg" cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className="ring-fg" cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg>
             </span>
           }
           onClick={() => go('budget')}

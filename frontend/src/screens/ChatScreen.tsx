@@ -156,11 +156,14 @@ export function ChatScreen() {
     }
   });
 
+  const showWelcome = !loading && messages.length === 0 && streamBubble == null && approvals.length === 0;
+  const showApprovalsOnly = !loading && messages.length === 0 && streamBubble == null && approvals.length > 0;
   return (
     <section className="chat-tab" aria-label="Chat">
+      {!showWelcome && <h1 className="visually-hidden">Chat</h1>}
       <div className="chat-wrap">
         <div className="chat-scroll" ref={scrollRef}>
-          <div className="chat-log" aria-live="polite">
+          <div className="chat-log" role="log" aria-label="Chat messages" aria-live="polite" aria-relevant="additions">
             {loading && <div className="small"><span className="spinner" /> Loading…</div>}
             {summary && <div className="small">Earlier turns summarized: {summary}</div>}
             {items}
@@ -184,7 +187,7 @@ export function ChatScreen() {
               </>
             )}
             {showTyping && streamBubble == null && <div className="msg bot"><span className="typing-dots" aria-hidden="true"><span /><span /><span /></span></div>}
-            {!loading && messages.length === 0 && streamBubble == null && approvals.length === 0 && (
+            {showWelcome && (
               <div className="welcome">
                 <span className="welcome-avatar"><Avatar size="lg" /></span>
                 <h1>{`Hi, I'm ${profile.name}`}</h1>
@@ -194,19 +197,19 @@ export function ChatScreen() {
                 </div>
               </div>
             )}
-            {!loading && messages.length === 0 && streamBubble == null && approvals.length > 0 && (
+            {showApprovalsOnly && (
               <div className="welcome"><span className="welcome-avatar"><Avatar size="lg" /></span><p className="welcome-sub">Review approvals below, or start chatting.</p></div>
             )}
           </div>
         </div>
         <footer className="chat-footer">
-          {showScrollBtn && <button className="scroll-bottom" aria-label="Scroll to bottom" onClick={scroll}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>}
+          {showScrollBtn && <button className="scroll-bottom" aria-label="Scroll to bottom" title="Scroll to bottom" onClick={scroll}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>}
           {pendingName && <div className="composer-note">Attached: {pendingName} (will be downscaled before sending).</div>}
           <div className="chat-composer" role="form" aria-label="Message composer">
             <button className="icon-btn composer-btn" title="Attach an image (auto-downscaled)" aria-label="Attach image" onClick={() => fileRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
             <input id="chat-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message Little Muse…" aria-label="Chat message" autoComplete="off" enterKeyHint="send" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }} />
             <button className="icon-btn composer-btn" title="Voice dictation (browser speech — free)" aria-label="Voice dictation" onClick={toggleMic} style={listening ? { color: 'var(--red)' } : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
-            <button className={`send-btn${input.trim() ? ' has-text' : ''}`} aria-label="Send message" disabled={sending} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
+            <button className={`send-btn${input.trim() ? ' has-text' : ''}`} aria-label="Send message" title="Send message" disabled={sending} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => attach(e.target.files?.[0])} />
           </div>
         </footer>

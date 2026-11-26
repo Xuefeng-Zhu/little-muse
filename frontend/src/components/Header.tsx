@@ -13,7 +13,7 @@ export function Header({ onOpenStatus }: { onOpenStatus: () => void }) {
         <Avatar size="md" />
         <span className="agent-text">
           <span className="agent-name">{profile.name}</span>
-          <span className="agent-status"><span className={`status-dot${working ? ' working' : ''}`} aria-hidden="true" /><span>{text}</span></span>
+          <span className="agent-status" role="status" aria-live="polite" aria-atomic="true"><span className={`status-dot${working ? ' working' : ''}`} aria-hidden="true" /><span key={status.statusKind + '|' + (streaming ? 's' : 'n')}>{text}</span></span>
         </span>
       </button>
     </header>

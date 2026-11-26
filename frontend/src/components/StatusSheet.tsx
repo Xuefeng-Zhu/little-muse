@@ -6,16 +6,16 @@ import * as api from '../api';
 import { timeOf } from '../utils/md';
 
 const ICONS: Record<string, string> = {
-  list: '<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
-  shield: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
-  clock: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.6M3 4v5h5M12 7v5l3 3"/></svg>',
-  finger: '<svg viewBox="0 0 24 24"><path d="M10 7.5A3.5 3.5 0 0 1 13.5 4 3.5 3.5 0 0 1 17 7.5"/><path d="M6.5 7A7 7 0 0 1 12 3.5a7 7 0 0 1 8 7c0 3.2-.7 5.6-2 7.5"/><path d="M4.5 13.5c.8 2.8 2.2 5 4.2 6.5"/><path d="M9 9.5a3 3 0 0 1 6 0v1.5c0 2.8-.8 5.5-2.5 8"/></svg>',
-  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
-  chat: '<svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.8-.3-4-1L3 20l1-5.5A8.5 8.5 0 1 1 21 11.5Z"/></svg>',
-  bell: '<svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7Zm-4 9a2 2 0 0 1-4 0"/></svg>',
-  sparkle: '<svg viewBox="0 0 24 24"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/></svg>',
-  check: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/></svg>',
-  mail: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
+  list: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
+  shield: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
+  clock: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.6M3 4v5h5M12 7v5l3 3"/></svg>',
+  finger: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 7.5A3.5 3.5 0 0 1 13.5 4 3.5 3.5 0 0 1 17 7.5"/><path d="M6.5 7A7 7 0 0 1 12 3.5a7 7 0 0 1 8 7c0 3.2-.7 5.6-2 7.5"/><path d="M4.5 13.5c.8 2.8 2.2 5 4.2 6.5"/><path d="M9 9.5a3 3 0 0 1 6 0v1.5c0 2.8-.8 5.5-2.5 8"/></svg>',
+  search: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+  chat: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.8-.3-4-1L3 20l1-5.5A8.5 8.5 0 1 1 21 11.5Z"/></svg>',
+  bell: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7Zm-4 9a2 2 0 0 1-4 0"/></svg>',
+  sparkle: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/></svg>',
+  check: '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/></svg>',
+  mail: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
 };
 function activityMeta(kind: string, summary: string): { icon: string; title: string } {
   const s = String(summary || '').toLowerCase();
@@ -117,8 +117,8 @@ export function StatusSheet() {
   return (
     <Sheet open={open} onClose={() => setOpen(false)} label="Status">
       <div className="status-head">
-        <button className="icon-btn status-circle-btn" onClick={() => setOpen(false)} aria-label="Close status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
-        <button className="icon-btn status-circle-btn" onClick={() => void share()} aria-label="Share status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0-4 4m4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7" /></svg></button>
+        <button className="icon-btn status-circle-btn" onClick={() => setOpen(false)} aria-label="Close status" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+        <button className="icon-btn status-circle-btn" onClick={() => void share()} aria-label="Share status" title="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0-4 4m4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7" /></svg></button>
       </div>
       <div className="status-hero">
         <div className="status-av-wrap">
@@ -126,15 +126,15 @@ export function StatusSheet() {
           <button className="edit-badge" onClick={() => { setOpen(false); setAvatarPickerOpen(true); }} aria-label="Edit avatar" title="Edit avatar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3.5 20.5 7 8 19.5 4 20l.5-4L17 3.5Z" /></svg></button>
         </div>
         <div className="status-hero-name">{profile.name}</div>
-        <div className="status-hero-status"><span className={`bolt-badge${connected === false ? ' offline' : ''}`} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" /></svg></span><span>{connected == null ? '…' : connected ? 'Connected' : 'Offline mode'}</span></div>
+        <div className="status-hero-status"><span className={`bolt-badge${connected === false ? ' offline' : ''}`} aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" /></svg></span><span>{connected == null ? '…' : connected ? 'Connected' : 'Offline mode'}</span></div>
         <div className="small">{streaming ? 'Working…' : ''}</div>
       </div>
-      <SegmentedControl label="Status sections" value={tab} onChange={(v) => void loadTab(v)} options={[
-        { value: 'activity', icon: <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></svg> },
-        { value: 'approvals', icon: <svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3Z" /><path d="m9 12 2 2 4-4" /></svg> },
-        { value: 'connectors', icon: <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M9 20h6M12 16v4" /></svg> },
-        { value: 'memory', icon: <svg viewBox="0 0 24 24"><path d="M10 7.5A3.5 3.5 0 0 1 13.5 4 3.5 3.5 0 0 1 17 7.5" /><path d="M6.5 7A7 7 0 0 1 12 3.5a7 7 0 0 1 8 7c0 3.2-.7 5.6-2 7.5" /><path d="M4.5 13.5c.8 2.8 2.2 5 4.2 6.5" /><path d="M9 9.5a3 3 0 0 1 6 0v1.5c0 2.8-.8 5.5-2.5 8" /></svg> },
-        { value: 'inbox', icon: <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg> },
+      <SegmentedControl label="Status sections" value={tab} onChange={(v) => void loadTab(v)} panelId="status-panel" options={[
+        { value: 'activity', label: 'Activity', icon: <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></svg> },
+        { value: 'approvals', label: 'Approvals', icon: <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3Z" /><path d="m9 12 2 2 4-4" /></svg> },
+        { value: 'connectors', label: 'Connectors', icon: <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M9 20h6M12 16v4" /></svg> },
+        { value: 'memory', label: 'Memory', icon: <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 7.5A3.5 3.5 0 0 1 13.5 4 3.5 3.5 0 0 1 17 7.5" /><path d="M6.5 7A7 7 0 0 1 12 3.5a7 7 0 0 1 8 7c0 3.2-.7 5.6-2 7.5" /><path d="M4.5 13.5c.8 2.8 2.2 5 4.2 6.5" /><path d="M9 9.5a3 3 0 0 1 6 0v1.5c0 2.8-.8 5.5-2.5 8" /></svg> },
+        { value: 'inbox', label: 'Inbox', icon: <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg> },
       ]} />
       {taskRows !== null && (
         <button className="collapsible-head" aria-expanded={tasksExpanded} onClick={() => setTasksExpanded(!tasksExpanded)}>
@@ -146,7 +146,7 @@ export function StatusSheet() {
         <span>Today</span>
         <svg className="chev" viewBox="0 0 24 24" aria-hidden="true" style={{ transform: todayExpanded ? '' : 'rotate(180deg)' }}><path d="m6 9 6 6 6-6" /></svg>
       </button>
-      <div role="tabpanel">
+      <div role="tabpanel" id="status-panel" aria-label="Status details">
         {loading && <Skeleton lines={3} />}
         {!loading && taskRows !== null && tasksExpanded && taskRows.map((r, i) => (
           <div key={`t${i}`} className="activity-row"><span className="activity-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: r.icon }} /><span className="activity-text"><span className="activity-title">{r.title}</span><span className="activity-desc">{r.desc}</span></span></div>

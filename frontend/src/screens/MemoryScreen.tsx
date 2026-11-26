@@ -85,7 +85,7 @@ export function MemoryScreen() {
       {results.length > 0 && (
         <ListGroup>
           {results.map((r, i) => (
-            <div key={i} className="list-row" role="button" tabIndex={0} onClick={() => void openFile(r.path)} onKeyDown={(e) => { if (e.key === 'Enter') void openFile(r.path); }} style={{ cursor: 'pointer' }}>
+            <div key={i} className="list-row" role="button" tabIndex={0} onClick={() => void openFile(r.path)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openFile(r.path); } }} style={{ cursor: 'pointer' }}>
               <span className="list-main"><span className="list-title">{r.path}</span><span className="list-sub">{r.snippet}</span></span>
             </div>
           ))}
@@ -98,9 +98,9 @@ export function MemoryScreen() {
           <SectionLabel right={<span>{g.items.length}</span>}>{g.label}</SectionLabel>
           <ListGroup>
             {g.items.map((f) => (
-              <div key={f} className={`list-row${f === selected ? ' active' : ''}`} role="button" tabIndex={0} onClick={() => void openFile(f)} onKeyDown={(e) => { if (e.key === 'Enter') void openFile(f); }} style={{ cursor: 'pointer' }}>
+              <div key={f} className={`list-row${f === selected ? ' active' : ''}`} role="button" tabIndex={0} onClick={() => void openFile(f)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openFile(f); } }} style={{ cursor: 'pointer' }}>
                 <span className="list-main"><span className="list-title">{f}</span></span>
-                <span className="list-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
+                <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
               </div>
             ))}
           </ListGroup>

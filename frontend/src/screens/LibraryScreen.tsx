@@ -88,13 +88,13 @@ export function LibraryScreen() {
               {arts.map((a) => {
                 const meta = a.created_at ? new Date(a.created_at * 1000).toLocaleDateString() : '';
                 return (
-                  <div key={a.id} className="list-row" role="button" tabIndex={0} onClick={() => void openDetail(a)} onKeyDown={(e) => { if (e.key === 'Enter') void openDetail(a); }} style={{ cursor: 'pointer' }}>
+                  <div key={a.id} className="list-row" role="button" tabIndex={0} onClick={() => void openDetail(a)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openDetail(a); } }} style={{ cursor: 'pointer' }}>
                     <span className="file-type-icon" aria-hidden="true">{({ pdf: 'PDF', docx: 'DOC', xlsx: 'XLS', pptx: 'PPT', html: 'HTML' } as Record<string, string>)[a.kind] || 'DOC'}</span>
                     <span className="list-main">
                       <span className="list-title">{a.title || `Artifact #${a.id}`}</span>
                       <span className="list-sub">{(a.kind || '').toUpperCase()}{meta ? ` · ${meta}` : ''}{a.public ? ' · public' : ' · private'}</span>
                     </span>
-                    <span className="list-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
+                    <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
                   </div>
                 );
               })}
@@ -159,10 +159,10 @@ export function LibraryScreen() {
         <SheetHeader title="New artifact" onClose={() => setCreateOpen(false)} onSave={() => void create()} />
         <label className="form-label" htmlFor="art-title">Title</label>
         <input id="art-title" type="text" placeholder="Title" value={formTitle} onChange={(e) => setFormTitle(e.target.value)} aria-label="Artifact title" />
-        <label className="form-label">Type</label>
-        <div className="chip-row" role="radiogroup" aria-label="Artifact type">
+        <span className="form-label" id="art-type-label">Type</span>
+        <div className="chip-row" role="radiogroup" aria-labelledby="art-type-label">
           {([['pdf', 'PDF'], ['docx', 'DOCX'], ['xlsx', 'XLSX'], ['pptx', 'PPTX'], ['html', 'Page']] as const).map(([v, l]) => (
-            <button key={v} type="button" className="chip" aria-pressed={formKind === v} onClick={() => setFormKind(v)}>{l}</button>
+            <button key={v} type="button" className="chip" role="radio" aria-checked={formKind === v} onClick={() => setFormKind(v)}>{l}</button>
           ))}
         </div>
         <label className="form-label" htmlFor="art-prompt">Prompt</label>

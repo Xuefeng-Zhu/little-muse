@@ -82,13 +82,13 @@ export function SkillsScreen() {
       <SectionLabel>{label}</SectionLabel>
       <ListGroup>
         {items.map((s) => (
-          <div key={s.name} className="list-row" role="button" tabIndex={0} onClick={() => void open(s)} onKeyDown={(e) => { if (e.key === 'Enter') void open(s); }} style={{ cursor: 'pointer' }}>
+          <div key={s.name} className="list-row" role="button" tabIndex={0} onClick={() => void open(s)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void open(s); } }} style={{ cursor: 'pointer' }}>
             <span className="list-main">
               <span className="list-title">{s.name}</span>
               <span className="list-sub">{s.description}</span>
             </span>
             {(s.triggers || []).length > 0 && <span className="pill pill-off">{s.triggers[0]}</span>}
-            <span className="list-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
+            <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
           </div>
         ))}
       </ListGroup>

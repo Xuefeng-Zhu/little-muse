@@ -26,7 +26,7 @@ export function PageHeader({ title, subtitle, actionLabel, onAction, actionBusy,
         )}
         {menu && menu.length > 0 && (
           <span className="menu-wrap">
-            <button className="head-action head-action-plain" aria-label="More actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>…</button>
+            <button className="head-action head-action-plain" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>…</button>
             {menuOpen && (
               <span className="menu-pop" role="menu">
                 {menu.map((m) => (
@@ -70,7 +70,7 @@ export function ListRow({ leading, title, subtitle, trailing, onClick, checked, 
         {subtitle && <span className="list-sub">{subtitle}</span>}
       </span>
       {trailing && <span className="list-trailing">{trailing}</span>}
-      {onClick && <span className="list-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>}
+      {onClick && <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>}
     </>
   );
   if (asButton && onClick) {
@@ -98,29 +98,83 @@ export function Row({ children, className = '' }: { children: React.ReactNode; c
 export function Pill({ children, variant }: { children: React.ReactNode; variant?: string }) {
   return <span className={`pill ${variant ?? ''}`}>{children}</span>;
 }
-export function SegmentedControl({ options, value, onChange, label, small }: { options: { value: string; label?: string; icon?: React.ReactNode }[]; value: string; onChange: (v: string) => void; label: string; small?: boolean }) {
+export function SegmentedControl({ options, value, onChange, label, small, panelId }: { options: { value: string; label?: string; icon?: React.ReactNode }[]; value: string; onChange: (v: string) => void; label: string; small?: boolean; panelId?: string }) {
+  const btnRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
+  const onKey = (e: React.KeyboardEvent, idx: number) => {
+    let next: number | null = null;
+    if (e.key === 'ArrowRight') next = (idx + 1) % options.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + options.length) % options.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = options.length - 1;
+    if (next != null) {
+      e.preventDefault();
+      const opt = options[next];
+      if (opt) onChange(opt.value);
+      btnRefs.current[next]?.focus();
+    }
+  };
   return (
     <div className={`seg ${small ? 'seg-sm' : ''}`} role="tablist" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.value} role="tab" data-value={o.value} aria-selected={value === o.value} aria-checked={value === o.value} aria-label={o.label ?? o.value} onClick={() => onChange(o.value)}>
-          {o.icon ?? o.label}
-        </button>
-      ))}
+      {options.map((o, idx) => {
+        const sel = value === o.value;
+        const name = o.label ?? o.value;
+        return (
+          <button key={o.value} ref={(el) => { btnRefs.current[idx] = el; }} type="button" role="tab" data-value={o.value} aria-selected={sel} aria-controls={panelId} tabIndex={sel ? 0 : -1} aria-label={name} title={name} onClick={() => onChange(o.value)} onKeyDown={(e) => onKey(e, idx)}>
+            {o.icon ?? o.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
+function getFocusable(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )).filter((el) => el.offsetParent !== null || el === document.activeElement);
+}
+
 export function Sheet({ open, onClose, children, label, wrapClassName }: { open: boolean; onClose: () => void; children: React.ReactNode; label: string; wrapClassName?: string }) {
+  const cardRef = React.useRef<HTMLElement>(null);
+  const prevFocus = React.useRef<Element | null>(null);
+
   React.useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    prevFocus.current = document.activeElement;
+    const card = cardRef.current;
+    const focusables = card ? getFocusable(card) : [];
+    (focusables[0] ?? card)?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !card) return;
+      const items = getFocusable(card);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      const el = prevFocus.current as HTMLElement | null;
+      el?.focus?.();
+    };
   }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div className={`sheet-wrap ${wrapClassName ?? ''}`} role="dialog" aria-modal="true" aria-label={label} data-testid="sheet">
-      <div className="sheet-scrim" data-close onClick={onClose} />
-      <section className="sheet-card">
+      <button type="button" className="sheet-scrim" data-close aria-label="Close dialog" onClick={onClose} />
+      <section className="sheet-card" ref={cardRef} tabIndex={-1}>
         <div className="drag-handle" aria-hidden="true" />
         {children}
       </section>

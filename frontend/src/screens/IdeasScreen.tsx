@@ -87,7 +87,7 @@ export function IdeasScreen() {
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
               </button>
               <span className="menu-wrap">
-                <button className="feed-action-btn" aria-label={`Options for ${i.title}`} aria-haspopup="menu" onClick={() => setMenuFor(menuFor?.id === i.id ? null : i)}>…</button>
+                <button className="feed-action-btn" aria-label={`Options for ${i.title}`} title={`Options for ${i.title}`} aria-haspopup="menu" onClick={() => setMenuFor(menuFor?.id === i.id ? null : i)}>…</button>
                 {menuFor?.id === i.id && (
                   <span className="menu-pop" role="menu">
                     <button className="menu-pop-item" role="menuitem" onClick={() => { void dismiss(i.id); setMenuFor(null); }}>Dismiss</button>
@@ -100,9 +100,9 @@ export function IdeasScreen() {
       )}
 
       <SectionLabel>Try asking</SectionLabel>
-      <div className="tiles" role="list" aria-label="Example requests">
+      <div className="tiles" aria-label="Example requests">
         {TILES.map((t) => (
-          <button key={t.label} className="tile" role="listitem" onClick={() => addFromTile(t.label)}>
+          <button key={t.label} className="tile" onClick={() => addFromTile(t.label)}>
             <span className="tile-emoji" aria-hidden="true">{t.emoji}</span><span>{t.label}</span>
           </button>
         ))}

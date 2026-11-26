@@ -94,7 +94,7 @@ export function SettingsScreen() {
             <ListRow
               title={`${fmtMoney(spent)} of ${fmtMoney(cap)}`}
               subtitle={`${Number(budget?.cache_hit_pct ?? 0).toFixed(0)}% cached · runway ${fmtRunway(budget?.projected_days)}`}
-              trailing={<span className="budget-ring" aria-hidden="true" style={{ marginLeft: 0 }}><svg viewBox="0 0 24 24"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className={`ring-fg${budget?.readonly ? ' full' : budget?.terse ? ' warn' : ''}`} cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg></span>}
+              trailing={<span className="budget-ring" aria-hidden="true" style={{ marginLeft: 0 }}><svg aria-hidden="true" viewBox="0 0 24 24"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className={`ring-fg${budget?.readonly ? ' full' : budget?.terse ? ' warn' : ''}`} cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg></span>}
               onClick={() => { window.location.hash = '#/budget'; }}
             />
           </ListGroup>
@@ -107,14 +107,14 @@ export function SettingsScreen() {
               const out = connOut[c.name] ?? '';
               return (
                 <React.Fragment key={c.name}>
-                  <div className="list-row" role="button" tabIndex={0} aria-expanded={open} onClick={() => setExpanded(open ? null : c.name)} onKeyDown={(e) => { if (e.key === 'Enter') setExpanded(open ? null : c.name); }} style={{ cursor: 'pointer' }}>
+                  <div className="list-row" role="button" tabIndex={0} aria-expanded={open} onClick={() => setExpanded(open ? null : c.name)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(open ? null : c.name); } }} style={{ cursor: 'pointer' }}>
                     <span className="conn-tile" data-conn={c.name} aria-hidden="true">{meta.mono}</span>
                     <span className="list-main">
                       <span className="list-title">{meta.label}</span>
                       {meta.sub && <span className="list-sub">{meta.sub}</span>}
                     </span>
                     {(c.via_gateway || c.enabled) ? <span className="pill pill-connected">Connected</span> : <span className="pill pill-off">Off</span>}
-                    <span className="list-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
+                    <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
                   </div>
                   {open && (
                     <div className="conn-detail">

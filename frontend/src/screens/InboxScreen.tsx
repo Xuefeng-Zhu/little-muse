@@ -80,13 +80,13 @@ export function InboxScreen() {
           <SectionLabel>Needs you</SectionLabel>
           <ListGroup><div id="approval-list" style={{ display: 'contents' }}>
             {pending.map((a) => (
-              <div key={a.id} className="list-row" role="button" tabIndex={0} onClick={() => setDetailApproval(a)} onKeyDown={(e) => { if (e.key === 'Enter') setDetailApproval(a); }} style={{ cursor: 'pointer' }}>
+              <div key={a.id} className="list-row" role="button" tabIndex={0} onClick={() => setDetailApproval(a)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetailApproval(a); } }} style={{ cursor: 'pointer' }}>
                 <span className="list-leading" aria-hidden="true"><span className="dot dot-blue" /></span>
                 <span className="list-main">
                   <span className="list-title">#{a.id} {a.kind}: {a.title}</span>
                   <span className="list-sub">{a.status}</span>
                 </span>
-                <span className="list-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
+                <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
               </div>
             ))}
           </div></ListGroup>
@@ -100,7 +100,7 @@ export function InboxScreen() {
         ) : (
           <ListGroup>
             {emails.map((e, idx) => (
-              <div key={idx} className="list-row" role="button" tabIndex={0} onClick={() => setDetailEmail(e)} onKeyDown={(ev) => { if (ev.key === 'Enter') setDetailEmail(e); }} style={{ cursor: 'pointer', minHeight: 64 }}>
+              <div key={idx} className="list-row" role="button" tabIndex={0} onClick={() => setDetailEmail(e)} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setDetailEmail(e); } }} style={{ cursor: 'pointer', minHeight: 64 }}>
                 <span className="list-leading" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 20, background: 'var(--surface2)', fontWeight: 700, fontSize: 16 }}>{initialOf(e.from_addr)}</span>
                 <span className="list-main">
                   <span className="list-title" style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
