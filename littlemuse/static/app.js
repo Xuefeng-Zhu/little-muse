@@ -113,9 +113,16 @@ async function refreshHeader() {
   let b;
   try { b = await api("/api/budget"); }
   catch (e) { return {mode: "unknown", spent: 0, hard_stop: 0, readonly: false, terse: false}; }
-  $("#mode-tag").textContent = "mode: " + b.mode;
-  $("#mode-tag").className = "tag mode " + (b.mode === "readonly" ? "readonly" : b.mode === "terse" ? "terse" : "");
-  $("#spend-tag").textContent = "spent " + fmt(b.spent) + " of " + fmt(b.hard_stop);
+  const ringFg = $("#budget-ring-fg");
+  if (ringFg) {
+    const rPct = b.hard_stop ? Math.min(1, Math.max(0, b.spent / b.hard_stop)) : 0;
+    ringFg.setAttribute("stroke-dashoffset", String(56.55 * (1 - rPct)));
+    ringFg.className.baseVal = "ring-fg" + (b.readonly ? " full" : b.terse ? " warn" : "");
+    const ring = $("#budget-ring");
+    if (ring) ring.title = fmt(b.spent) + " of " + fmt(b.hard_stop) + " spent";
+  }
+  const line = $("#set-budget-line");
+  if (line) line.textContent = fmt(b.spent) + " of " + fmt(b.hard_stop) + " spent · mode " + b.mode;
   const banner = $("#banner");
   if (b.readonly) {
     banner.style.display = "block";
@@ -133,23 +140,58 @@ const STATUS_SVGS = {
   list: '<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
   shield: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.6M3 4v5h5M12 7v5l3 3"/></svg>',
-  finger: '<svg viewBox="0 0 24 24"><path d="M12 11a3 3 0 0 1 3 3c0 1.8-1.2 3-3 5-1.8-2-3-3.2-3-5a3 3 0 0 1 3-3Zm0 0c-1.2-1-2-2.2-2-3.6A2 2 0 0 1 12 4a2 2 0 0 1 2 3.4c0 1.4-.8 2.6-2 3.6Z"/><path d="M5 21c2.4-1 4-2.6 4.5-5M19 21c-2.4-1-4-2.6-4.5-5"/></svg>',
+  finger: '<svg viewBox="0 0 24 24"><path d="M10 7.5A3.5 3.5 0 0 1 13.5 4 3.5 3.5 0 0 1 17 7.5"/><path d="M6.5 7A7 7 0 0 1 12 3.5a7 7 0 0 1 8 7c0 3.2-.7 5.6-2 7.5"/><path d="M4.5 13.5c.8 2.8 2.2 5 4.2 6.5"/><path d="M9 9.5a3 3 0 0 1 6 0v1.5c0 2.8-.8 5.5-2.5 8"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+  chat: '<svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.8-.3-4-1L3 20l1-5.5A8.5 8.5 0 1 1 21 11.5Z"/></svg>',
+  bell: '<svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7Zm-4 9a2 2 0 0 1-4 0"/></svg>',
+  sparkle: '<svg viewBox="0 0 24 24"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/></svg>',
+  mail: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
   dot: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/></svg>',
 };
+/* Icon + short title for an activity row, from its kind + human summary. */
+function activityMeta(kind, summary) {
+  const s = String(summary || "").toLowerCase();
+  if (s.includes("looked up") || s.startsWith("looked in memory") || kind === "file" || s.includes("searched your files"))
+    return {icon: STATUS_SVGS.search, title: "Memory lookup"};
+  if (s.startsWith("replied") || s.startsWith("answered") || kind === "chat" || kind === "summary")
+    return {icon: STATUS_SVGS.chat, title: "Replied"};
+  if (kind === "reminder" || kind === "delivery" || kind === "schedule" || s.startsWith("set a reminder"))
+    return {icon: STATUS_SVGS.bell, title: "Reminder"};
+  if (kind === "automation" || s.startsWith("set up an automation") || kind === "idea")
+    return {icon: STATUS_SVGS.sparkle, title: kind === "idea" ? "Idea" : "Automation"};
+  if (s.startsWith("drafted an email"))
+    return {icon: STATUS_SVGS.mail, title: "Email drafted"};
+  if (s.startsWith("saved to memory"))
+    return {icon: STATUS_SVGS.check, title: "Saved to memory"};
+  if (kind === "approval" || s.startsWith("updated a goal") || kind === "goal" || s.startsWith("created goal") || s.startsWith("goal #"))
+    return {icon: STATUS_SVGS.check, title: "Approval"};
+  if (s.startsWith("ran parallel"))
+    return {icon: STATUS_SVGS.sparkle, title: "Parallel checks"};
+  if (s.startsWith("made an artifact") || kind === "artifact")
+    return {icon: STATUS_SVGS.sparkle, title: "Artifact"};
+  if (s.startsWith("loaded a skill") || s.startsWith("checked skills") || kind === "skill")
+    return {icon: STATUS_SVGS.sparkle, title: "Skill"};
+  if (s.startsWith("checked reminders") || s.startsWith("cancelled a reminder"))
+    return {icon: STATUS_SVGS.bell, title: "Reminder"};
+  if (kind === "feed")
+    return {icon: STATUS_SVGS.list, title: "Feed"};
+  if (kind === "consolidation" || s.includes("cleaned up memory") || s.includes("consolidation"))
+    return {icon: STATUS_SVGS.search, title: "Memory cleanup"};
+  if (kind === "checkpoint" || kind === "undo")
+    return {icon: STATUS_SVGS.clock, title: "Checkpoint"};
+  const cap = String(kind || "activity");
+  return {icon: STATUS_SVGS.list, title: cap.charAt(0).toUpperCase() + cap.slice(1)};
+}
 let isStreaming = false;
 let statusTimer = null;
 async function refreshAgentStatus(budget) {
-  if (isStreaming) { setAgentStatus("Thinking…", true); return; }
+  if (isStreaming) { setAgentStatus("Working…", true); return; }
   try {
     const b = budget || await api("/api/budget");
     if (b.readonly) { setAgentStatus("Read-only — budget spent", false); return; }
-    const sch = await api("/api/schedule");
-    const active = (sch.items || []).filter((i) => i.status === "active").length;
-    const appr = await api("/api/inbox");
-    const pending = (appr.approvals || []).filter((a) => a.status === "pending").length;
-    if (pending > 0) setAgentStatus(pending + " approval" + (pending === 1 ? "" : "s") + " waiting", true);
-    else if (active > 0) setAgentStatus("Running " + active + " task" + (active === 1 ? "" : "s"), true);
-    else setAgentStatus("Idle", false);
+    const st = await api("/api/status");
+    setAgentStatus(st.text || "Idle", st.status === "running");
   } catch (e) { /* keep previous status */ }
   updateInboxBadge();
 }
@@ -157,6 +199,10 @@ function setAgentStatus(text, working) {
   $("#agent-status").textContent = text;
   const dot = $("#agent-status-dot");
   if (dot) dot.className = "status-dot" + (working ? " working" : "");
+  const heroText = $("#status-hero-status");
+  if (heroText) heroText.textContent = text;
+  const heroDot = $("#status-hero-dot");
+  if (heroDot) heroDot.className = "status-dot" + (working ? " working" : "");
 }
 async function updateInboxBadge() {
   try {
@@ -186,9 +232,12 @@ async function loadStatusTab(name) {
   let rows = [];
   if (name === "activity") {
     const tl = await api("/api/timeline");
-    rows = (tl.events || []).slice(0, 8).map((e) => ({
-      icon: STATUS_SVGS.list, title: e.kind[0].toUpperCase() + e.kind.slice(1), desc: e.summary, time: timeOf(e.ts),
-    }));
+    rows = (tl.events || []).slice(0, 40).map((e) => {
+      const meta = activityMeta(e.kind, e.summary);
+      const d = new Date(e.ts * 1000);
+      const today = new Date().toDateString() === d.toDateString();
+      return {icon: meta.icon, title: meta.title, desc: e.summary, time: timeOf(e.ts), ts: e.ts, day: today ? "Today" : "Earlier"};
+    });
   } else if (name === "approvals") {
     const d = await api("/api/inbox");
     rows = (d.approvals || []).map((a) => ({
@@ -207,11 +256,20 @@ async function loadStatusTab(name) {
     rows = list.map((f) => ({icon: STATUS_SVGS.finger, title: f, desc: "Memory file", time: "", action: {label: "Open", go: () => { $("#status-panel").hidden = true; showTab("memory"); }}}));
   }
   box.innerHTML = "";
+  $("#status-day-title").hidden = true;
   if (!rows.length) {
     box.innerHTML = '<div class="empty-state">' + STATUS_SVGS.list.replace("<svg", '<svg aria-hidden="true"') + "<p>Nothing running right now</p></div>";
     return;
   }
+  let lastDay = null;
   rows.forEach((r, idx) => {
+    if (r.day && r.day !== lastDay) {
+      lastDay = r.day;
+      const group = document.createElement("div");
+      group.className = "activity-group-title";
+      group.textContent = r.day;
+      box.appendChild(group);
+    }
     const div = document.createElement("div");
     const isRunning = isStreaming && idx === 0 && (name === "activity" || name === "history");
     div.className = "activity-row" + (isRunning ? " running" : "");
@@ -423,7 +481,9 @@ function goalRow(g) {
   title.textContent = g.title;
   const desc = document.createElement("div");
   desc.className = "goal-desc";
-  desc.textContent = (g.description || (g.progress + "% complete")) + " · " + g.status;
+  const nextMilestone = (g.milestones || []).find((m) => !m.done);
+  desc.textContent = nextMilestone ? "Next: " + nextMilestone.title
+    : (g.description || (g.progress + "% complete"));
   const bar = document.createElement("div");
   bar.className = "goalbar"; bar.innerHTML = '<div style="width:' + g.progress + '%"></div>';
   main.append(title, desc, bar);
@@ -480,11 +540,20 @@ function goalRow(g) {
   }
   return wrap;
 }
+$("#goal-new-toggle").addEventListener("click", () => {
+  const form = $("#goal-new-form");
+  form.hidden = !form.hidden;
+  $("#goal-new-toggle").setAttribute("aria-expanded", String(!form.hidden));
+  if (!form.hidden) $("#goal-title").focus();
+});
 $("#goal-add").addEventListener("click", async () => {
   const title = $("#goal-title").value.trim(); if (!title) return;
   const r = await post("/api/goals", {title, description: $("#goal-desc").value.trim(), progress: 0});
   if (r.error) { showErr(r.error); return; }
-  $("#goal-title").value = ""; $("#goal-desc").value = ""; loadGoals();
+  $("#goal-title").value = ""; $("#goal-desc").value = "";
+  $("#goal-new-form").hidden = true;
+  $("#goal-new-toggle").setAttribute("aria-expanded", "false");
+  loadGoals();
 });
 
 /* ————— chats ————— */
@@ -517,9 +586,38 @@ async function loadChats() {
     currentChat = data.chats[0].id;
     loadChatMessages();
   }
-  if (currentChat == null && $("#chat-log").children.length === 0) {
-    addMsg("Hi, I'm Little Muse. I run on a $10 budget — every answer shows its cost receipt below it. Try asking about Mia, or type \"remember I like oat milk\", or \"remind me to pick up the cake\".", "bot");
-  }
+}
+const SUGGESTIONS = [
+  "What should we cook this week?",
+  "Remind me about daycare pickup",
+  "Plan Mia's birthday",
+];
+function showWelcome() {
+  const log = $("#chat-log");
+  if (log.querySelector(".welcome")) return;
+  const w = document.createElement("div");
+  w.className = "welcome";
+  const tpl = $("#avatar-tpl");
+  const av = document.createElement("span");
+  av.className = "welcome-avatar";
+  if (tpl) av.appendChild(tpl.content.cloneNode(true));
+  const h = document.createElement("h1");
+  h.textContent = "Hi, I'm Little Muse";
+  const sub = document.createElement("p");
+  sub.className = "welcome-sub";
+  sub.textContent = "Your household sidekick — ask about Mia, daycare, meals, or anything at home.";
+  const chips = document.createElement("div");
+  chips.className = "suggest-chips";
+  SUGGESTIONS.forEach((text) => {
+    const chip = document.createElement("button");
+    chip.className = "suggest-chip";
+    chip.type = "button";
+    chip.textContent = text;
+    chip.addEventListener("click", () => { $("#chat-input").value = text; sendChat(); });
+    chips.appendChild(chip);
+  });
+  w.append(av, h, sub, chips);
+  log.appendChild(w);
 }
 async function loadChatMessages() {
   if (currentChat == null) return;
@@ -531,9 +629,7 @@ async function loadChatMessages() {
     s.textContent = "Earlier turns summarized: " + d.chat.summary;
     log.appendChild(s);
   }
-  if (!d.messages || !d.messages.length) {
-    addMsg("Hi, I'm Little Muse. Ask me about the household — or try \"remember I like oat milk\".", "bot");
-  }
+  if (!d.messages || !d.messages.length) showWelcome();
 }
 function closeChatMenu() { if (chatMenuEl) { chatMenuEl.remove(); chatMenuEl = null; } }
 function openChatMenu(anchor, c) {
@@ -563,23 +659,35 @@ function openChatMenu(anchor, c) {
   chatMenuEl.style.left = Math.min(r.left, window.innerWidth - 180) + "px";
 }
 document.addEventListener("click", (e) => { if (chatMenuEl && !chatMenuEl.contains(e.target)) closeChatMenu(); });
+function closeChatCreate() {
+  $("#chat-create").hidden = true;
+  $("#chat-new-name").value = "";
+  $("#chat-add-toggle").setAttribute("aria-expanded", "false");
+}
 $("#chat-add-toggle").addEventListener("click", () => {
   const row = $("#chat-create");
   row.hidden = !row.hidden;
   $("#chat-add-toggle").setAttribute("aria-expanded", String(!row.hidden));
   if (!row.hidden) $("#chat-new-name").focus();
 });
-$("#chat-new-name").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#chat-add").click(); });
+$("#chat-new-name").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("#chat-add").click();
+  if (e.key === "Escape") { e.preventDefault(); closeChatCreate(); $("#chat-add-toggle").focus(); }
+});
+$("#chat-create").addEventListener("focusout", (e) => {
+  const row = $("#chat-create");
+  if (!row.contains(e.relatedTarget)) closeChatCreate();
+});
 $("#chat-add").addEventListener("click", async () => {
   const name = $("#chat-new-name").value.trim() || "Untitled chat";
   const c = await post("/api/chats", {name});
-  currentChat = c.id; $("#chat-new-name").value = "";
-  $("#chat-create").hidden = true;
-  $("#chat-add-toggle").setAttribute("aria-expanded", "false");
+  currentChat = c.id; closeChatCreate();
   loadChats(); loadChatMessages();
 });
 function addMsg(text, who, receipt) {
   const log = $("#chat-log");
+  const welcome = log.querySelector(".welcome");
+  if (welcome && who === "user") welcome.remove();
   if (log.children.length) {
     const t = document.createElement("div");
     t.className = "chat-time";
@@ -653,7 +761,7 @@ async function sendChat() {
   if (currentChat == null) { await loadChats(); }
   if (currentChat == null) { addMsg("Create a chat first.", "bot"); return; }
   input.value = ""; btn.disabled = true;
-  isStreaming = true; setAgentStatus("Thinking…", true);
+  isStreaming = true; setAgentStatus("Working…", true);
   $("#typing-indicator").hidden = false;
   scrollChat();
   addMsg(message + (pendingImage ? " + image" : ""), "user");
@@ -693,12 +801,10 @@ async function sendChat() {
         }
         if (evt.type === "error") { streamText = evt.message; botMd.textContent = evt.message; }
         if (evt.type === "done" && evt.result) {
-          const d = evt.result; const u = d.usage || {};
+          const d = evt.result;
           const pct = d.cache_hit_pct != null ? d.cache_hit_pct : 0;
-          let receipt = fmt(d.cost_usd) + " · " + pct.toFixed(0) + "% cached · "
-            + (u.input_tokens != null ? (u.input_tokens + " in / " + u.output_tokens + " out") : "")
-            + " · mode " + d.mode;
-          let r = document.createElement("div"); r.className = "receipt"; r.textContent = receipt;
+          const receipt = fmt(d.cost_usd) + " · " + pct.toFixed(0) + "% cached";
+          const r = document.createElement("div"); r.className = "receipt"; r.textContent = receipt;
           $("#chat-log").appendChild(r);
           scrollChat();
         }
@@ -1033,6 +1139,14 @@ $("#file-search-btn").addEventListener("click", async () => {
 });
 
 /* ————— settings / connectors (M3) ————— */
+const CONN_META = {
+  pinecone: {label: "Pinecone", sub: "Memory recall", mono: "P"},
+  box: {label: "Box", sub: "Files", mono: "B"},
+  exa: {label: "Exa", sub: "Web search", mono: "E"},
+  browserbase: {label: "Browserbase", sub: "Hosted browser", mono: "B"},
+  "vocal-bridge": {label: "Vocal Bridge", sub: "Voice", mono: "V"},
+  agentmail: {label: "AgentMail", sub: "Email", mono: "A"},
+};
 function checkpointNow() { return post("/api/timeline/checkpoint"); }
 function undoNow() { return post("/api/timeline/undo"); }
 async function loadSettingsTab() {
@@ -1049,13 +1163,26 @@ async function loadSettingsTab() {
   const d = await api("/api/connectors");
   const box = $("#conn-list"); box.innerHTML = "";
   (d.connectors || []).forEach((c) => {
-    const row = document.createElement("div");
+    const meta = CONN_META[c.name] || {label: c.name, sub: "", mono: "?"};
+    const row = document.createElement("button");
     row.className = "ios-row";
-    row.innerHTML = '<span class="ios-label"><strong>' + esc(c.name) + "</strong>"
-      + '<span class="ios-sub">key from ' + esc(c.key_env) + " · " + (c.key_present ? "key present" : "no key") + "</span></span>"
-      + (c.enabled ? '<span class="pill pill-on">on</span>' : '<span class="pill">off</span>')
+    row.setAttribute("aria-expanded", "false");
+    row.innerHTML = '<span class="conn-tile" data-conn="' + esc(c.name) + '" aria-hidden="true">' + esc(meta.mono) + "</span>"
+      + '<span class="ios-label"><strong>' + esc(meta.label) + "</strong>"
+      + (meta.sub ? '<span class="ios-sub">' + esc(meta.sub) + "</span>" : "")
+      + "</span>"
+      + (c.enabled ? '<span class="pill pill-connected">Connected</span>' : '<span class="pill pill-off">Not connected</span>')
       + '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
-    box.appendChild(row);
+    const detail = document.createElement("div");
+    detail.className = "conn-detail";
+    detail.hidden = true;
+    detail.innerHTML = 'Key from <code>' + esc(c.key_env) + "</code> · "
+      + (c.key_present ? "key present" : "no key") + " · " + (c.enabled ? "Connected" : "Not connected");
+    row.addEventListener("click", () => {
+      detail.hidden = !detail.hidden;
+      row.setAttribute("aria-expanded", String(!detail.hidden));
+    });
+    box.append(row, detail);
   });
   if (!(d.connectors || []).length) box.innerHTML = '<div class="empty">No connectors configured.</div>';
 }
