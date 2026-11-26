@@ -122,17 +122,34 @@ export function ChatScreen() {
     try { rec.start(); } catch { setListening(false); }
   };
 
+  const [showScrollBtn, setShowScrollBtn] = React.useState(false);
+  const onScroll = React.useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setShowScrollBtn(el.scrollHeight - el.scrollTop - el.clientHeight > 200);
+  }, []);
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.addEventListener('scroll', onScroll);
+    return () => el.removeEventListener('scroll', onScroll);
+  }, [onScroll]);
+
   let prevTs: number | null = null;
+  let prevWho: string | null = null;
   const items: React.ReactNode[] = [];
   messages.forEach((m) => {
     const sep = timeSep(m.ts, prevTs);
     if (sep) items.push(<div key={`t${m.id}`} className="chat-time">{sep}</div>);
     prevTs = m.ts;
-    if (m.who === 'user') items.push(<div key={m.id} className="msg user">{m.text}</div>);
+    const same = prevWho === m.who && !sep;
+    const style = same ? { marginBottom: 2 } : undefined;
+    prevWho = m.who;
+    if (m.who === 'user') items.push(<div key={m.id} className="msg user" style={style}>{m.text}</div>);
     else {
       items.push(
         <React.Fragment key={m.id}>
-          <div className="msg bot"><Md text={m.text} /></div>
+          <div className="msg bot" style={m.receipt ? undefined : style}><Md text={m.text} /></div>
           {m.receipt && <div className="receipt">{m.receipt}</div>}
         </React.Fragment>,
       );
@@ -183,10 +200,11 @@ export function ChatScreen() {
           </div>
         </div>
         <footer className="chat-footer">
+          {showScrollBtn && <button className="scroll-bottom" aria-label="Scroll to bottom" onClick={scroll}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>}
           {pendingName && <div className="composer-note">Attached: {pendingName} (will be downscaled before sending).</div>}
           <div className="chat-composer" role="form" aria-label="Message composer">
             <button className="icon-btn composer-btn" title="Attach an image (auto-downscaled)" aria-label="Attach image" onClick={() => fileRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
-            <input type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message Little Muse…" aria-label="Chat message" autoComplete="off" enterKeyHint="send" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }} />
+            <input id="chat-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message Little Muse…" aria-label="Chat message" autoComplete="off" enterKeyHint="send" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }} />
             <button className="icon-btn composer-btn" title="Voice dictation (browser speech — free)" aria-label="Voice dictation" onClick={toggleMic} style={listening ? { color: 'var(--red)' } : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
             <button className={`send-btn${input.trim() ? ' has-text' : ''}`} aria-label="Send message" disabled={sending} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => attach(e.target.files?.[0])} />

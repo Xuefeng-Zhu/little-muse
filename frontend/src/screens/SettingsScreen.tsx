@@ -1,6 +1,7 @@
 import React from 'react';
-import { Card, PageHeader, SegmentedControl, Skeleton } from '../components/ui';
+import { PageHeader, SegmentedControl, Skeleton, SectionLabel, ListGroup, ListRow } from '../components/ui';
 import { useAppStore, fmtMoney, fmtRunway } from '../store/store';
+import { Avatar } from '../avatar/Avatar';
 import * as api from '../api';
 
 const CONN_META: Record<string, { label: string; sub: string; mono: string }> = {
@@ -18,6 +19,8 @@ export function SettingsScreen() {
   const setAvatarPickerOpen = useAppStore((s) => s.setAvatarPickerOpen);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
+  const profile = useAppStore((s) => s.profile);
+  const health = useAppStore((s) => s.health);
   const pushToast = useAppStore((s) => s.pushToast);
   const [connectors, setConnectors] = React.useState<api.Connector[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -46,90 +49,119 @@ export function SettingsScreen() {
     finally { setBusyAction(null); }
   };
 
-  const pct = budget?.abs_cap ? Math.min(100, (100 * budget.spent) / budget.abs_cap) : 0;
-  const pctHard = budget?.hard_stop ? Math.min(100, (100 * budget.spent) / budget.hard_stop) : 0;
+  const resetDemo = async () => {
+    if (!window.confirm('Reset demo data? This clears budgets, chats, and memory edits.')) return;
+    try {
+      await api.resetBudget();
+      pushToast('Demo data reset.');
+      await load();
+    } catch { pushToast('Reset failed.'); }
+  };
+
+  const cap = budget?.abs_cap ?? budget?.hard_stop ?? 0;
+  const spent = budget?.spent ?? 0;
+  const pct = cap ? Math.min(100, (100 * spent) / cap) : 0;
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" actionLabel="↻" onAction={() => void refresh()} actionBusy={refreshing} />
       {loading && !budget ? <Skeleton lines={3} /> : (
         <>
-          <Card>
-            <h3 className="card-title">Budget</h3>
-            <div className="set-budget-line">{fmtMoney(budget?.spent ?? 0)} of {fmtMoney(budget?.abs_cap ?? budget?.hard_stop ?? 0)} used</div>
-            <div className="bar" role="progressbar" aria-label="Budget used" aria-valuenow={pct}><div className={budget?.readonly ? 'full' : budget?.terse ? 'warn' : ''} style={{ width: `${pct}%` }} /></div>
-            <div className="settings-budget-line small">{fmtMoney(budget?.spent ?? 0)} spent · {fmtMoney(budget?.remaining ?? 0)} left to the {fmtMoney(budget?.hard_stop ?? 0)} hard stop · Runway {fmtRunway(budget?.projected_days)} · Cache {Number(budget?.cache_hit_pct ?? 0).toFixed(0)}%</div>
-            <button className="ios-row details-row" onClick={() => { window.location.hash = '#/budget'; }}><span className="ios-label">Details</span><svg className="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button>
-          </Card>
-          <Card>
-            <div className="card-head-row">
-              <h3 className="card-title" style={{ margin: 0 }}>Connectors</h3>
-              <span><button className="link-btn" onClick={() => void refresh()} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</button></span>
-            </div>
-            <div className="ios-list">
-              {connectors.map((c) => {
-                const meta = CONN_META[c.name] ?? { label: c.name, sub: '', mono: '?' };
-                const open = expanded === c.name;
-                const out = connOut[c.name] ?? '';
-                return (
-                  <React.Fragment key={c.name}>
-                    <button className="ios-row" aria-expanded={open} onClick={() => setExpanded(open ? null : c.name)}>
-                      <span className="conn-tile" data-conn={c.name} aria-hidden="true">{meta.mono}</span>
-                      <span className="ios-label"><strong>{meta.label}</strong>{meta.sub && <span className="ios-sub">{meta.sub}</span>}</span>
-                      {(c.via_gateway || c.enabled) ? <span className="pill pill-connected">Connected</span> : <span className="pill pill-off">Off</span>}
-                      <svg className="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-                    </button>
-                    {open && (
-                      <div className="conn-detail">
-                        <div>{c.via_gateway ? 'Connected via Fly gateway' : c.enabled ? 'Connected' : 'Not connected'} · Key from <code>{c.key_env}</code> · {c.key_present ? 'key present' : 'no key'}{c.gateway_base_url ? <><br />Gateway: <code>{c.gateway_base_url}</code></> : null}</div>
-                        {c.name === 'pinecone' && c.enabled && (
-                          <div className="actions"><button className="secondary" disabled={busyAction === c.name + 'Create index (approval)'} onClick={() => void connAction(c.name, 'Create index (approval)', async () => { const r = await api.pineconeCreateIndex(); return (r as { error?: string }).error ?? 'Proposed create-index approval — see Inbox.'; })}>Create index (approval)</button></div>
-                        )}
-                        {c.name === 'box' && c.enabled && (
-                          <div className="actions">
-                            <button className="secondary" disabled={busyAction === c.name + 'List files'} onClick={() => void connAction(c.name, 'List files', async () => { const r = await api.boxList() as { error?: string; files?: { name?: string; title?: string; id?: string }[] }; return r.error ?? ((r.files || []).length ? (r.files || []).map((f) => f.name || f.title || f.id || '').join(', ') : 'Root folder is empty.'); })}>List files</button>
-                            <button className="secondary" disabled={busyAction === c.name + 'Upload an artifact (approval)'} onClick={() => void connAction(c.name, 'Upload an artifact (approval)', async () => { const list = await api.listArtifacts(); const first = (list.artifacts || [])[0]; if (!first) return 'No artifacts to upload yet.'; const r = await api.boxUploadArtifact(first.id); return (r as { error?: string }).error ?? 'Proposed Box upload approval — see Inbox.'; })}>Upload an artifact (approval)</button>
-                          </div>
-                        )}
-                        {c.name === 'agentmail' && c.enabled && (
-                          <div className="actions"><button className="secondary" disabled={busyAction === c.name + 'List inboxes'} onClick={() => void connAction(c.name, 'List inboxes', async () => { const r = await api.agentmailInboxes() as { error?: string; inboxes?: { email?: string; id?: string }[] }; return r.error ?? ((r.inboxes || []).length ? (r.inboxes || []).map((i) => i.email || i.id || '').join(', ') : 'No inboxes.'); })}>List inboxes</button></div>
-                        )}
-                        {c.name === 'browserbase' && c.enabled && (
-                          <BrowserFetch onAction={connAction} name={c.name} busy={busyAction === c.name + 'Fetch (approval)'} />
-                        )}
-                        {c.name === 'vocal-bridge' && c.enabled && (
-                          <div className="actions">
-                            <button className="secondary" disabled={busyAction === c.name + 'Status'} onClick={() => void connAction(c.name, 'Status', async () => { const r = await api.vocalStatus() as { error?: string; status?: string }; return r.error ?? `Status: ${r.status ?? 'ok'}`; })}>Status</button>
-                            <button className="secondary" disabled={busyAction === c.name + 'Request start-call token (approval)'} onClick={() => void connAction(c.name, 'Request start-call token (approval)', async () => { const r = await api.vocalCallToken(); return (r as { error?: string }).error ?? 'Proposed call-token approval — see Inbox.'; })}>Request start-call token (approval)</button>
-                          </div>
-                        )}
-                        {out && <div className="conn-out small">{out}</div>}
-                      </div>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-              {!connectors.length && <div className="empty">No connectors configured.</div>}
-            </div>
-          </Card>
-          <Card>
-            <h3 className="card-title">Budget details</h3>
-            <div className="small">
-              <div>Mode: <span className={`mode ${budget?.mode ?? ''}`}>{budget?.mode ?? '…'}</span> · Cache hit: {Number(budget?.cache_hit_pct ?? 0).toFixed(1)}% · Today: {fmtMoney(budget?.today_spent ?? 0)} / {fmtMoney(budget?.daily_cap ?? 0)} · Per-turn cap: {fmtMoney(budget?.per_turn_cap ?? 0)} · Calls: {budget?.calls ?? 0}{budget?.projected_days != null ? ` · Projected runway: ${Math.round(budget.projected_days)} days` : ''} · Provider: {budget?.provider_display ?? budget?.provider ?? ''} ({budget?.model ?? ''})</div>
-              <div className="bar"><div style={{ width: `${pctHard}%` }} /></div>
-            </div>
-          </Card>
-          <Card>
-            <h3 className="card-title">Appearance</h3>
-            <div className="ios-list">
-              <button className="ios-row" onClick={() => setAvatarPickerOpen(true)}><span className="ios-label">Avatar</span><svg className="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></button>
-            </div>
-            <div style={{ marginTop: 12 }}>
+          <SectionLabel>Little Muse</SectionLabel>
+          <ListGroup>
+            <ListRow
+              leading={<Avatar size="sm" />}
+              title={profile.name}
+              subtitle="Edit avatar"
+              onClick={() => setAvatarPickerOpen(true)}
+            />
+          </ListGroup>
+
+          <SectionLabel>Model</SectionLabel>
+          <ListGroup>
+            <ListRow
+              title="Muse Ember"
+              subtitle="via Fly gateway"
+            />
+            <ListRow
+              title="Effort"
+              subtitle={health ? `${health.provider_display || health.provider} · ${health.model}` : 'Default effort — answers are full unless budget is tight'}
+            />
+          </ListGroup>
+
+          <SectionLabel>Budget</SectionLabel>
+          <ListGroup>
+            <ListRow
+              title={`${fmtMoney(spent)} of ${fmtMoney(cap)}`}
+              subtitle={`${Number(budget?.cache_hit_pct ?? 0).toFixed(0)}% cached · runway ${fmtRunway(budget?.projected_days)}`}
+              trailing={<span className="budget-ring" aria-hidden="true" style={{ marginLeft: 0 }}><svg viewBox="0 0 24 24"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className={`ring-fg${budget?.readonly ? ' full' : budget?.terse ? ' warn' : ''}`} cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg></span>}
+              onClick={() => { window.location.hash = '#/budget'; }}
+            />
+          </ListGroup>
+
+          <SectionLabel>Connectors</SectionLabel>
+          <ListGroup>
+            {connectors.map((c) => {
+              const meta = CONN_META[c.name] ?? { label: c.name, sub: '', mono: '?' };
+              const open = expanded === c.name;
+              const out = connOut[c.name] ?? '';
+              return (
+                <React.Fragment key={c.name}>
+                  <div className="list-row" role="button" tabIndex={0} aria-expanded={open} onClick={() => setExpanded(open ? null : c.name)} onKeyDown={(e) => { if (e.key === 'Enter') setExpanded(open ? null : c.name); }} style={{ cursor: 'pointer' }}>
+                    <span className="conn-tile" data-conn={c.name} aria-hidden="true">{meta.mono}</span>
+                    <span className="list-main">
+                      <span className="list-title">{meta.label}</span>
+                      {meta.sub && <span className="list-sub">{meta.sub}</span>}
+                    </span>
+                    {(c.via_gateway || c.enabled) ? <span className="pill pill-connected">Connected</span> : <span className="pill pill-off">Off</span>}
+                    <span className="list-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
+                  </div>
+                  {open && (
+                    <div className="conn-detail">
+                      <div>{c.via_gateway ? 'Connected via Fly gateway' : c.enabled ? 'Connected' : 'Not connected'} · Key from <code>{c.key_env}</code> · {c.key_present ? 'key present' : 'no key'}{c.gateway_base_url ? <><br />Gateway: <code>{c.gateway_base_url}</code></> : null}</div>
+                      {c.name === 'pinecone' && c.enabled && (
+                        <div className="actions"><button className="secondary" disabled={busyAction === c.name + 'Create index (approval)'} onClick={() => void connAction(c.name, 'Create index (approval)', async () => { const r = await api.pineconeCreateIndex(); return (r as { error?: string }).error ?? 'Proposed create-index approval — see Inbox.'; })}>Create index (approval)</button></div>
+                      )}
+                      {c.name === 'box' && c.enabled && (
+                        <div className="actions">
+                          <button className="secondary" disabled={busyAction === c.name + 'List files'} onClick={() => void connAction(c.name, 'List files', async () => { const r = await api.boxList() as { error?: string; files?: { name?: string; title?: string; id?: string }[] }; return r.error ?? ((r.files || []).length ? (r.files || []).map((f) => f.name || f.title || f.id || '').join(', ') : 'Root folder is empty.'); })}>List files</button>
+                          <button className="secondary" disabled={busyAction === c.name + 'Upload an artifact (approval)'} onClick={() => void connAction(c.name, 'Upload an artifact (approval)', async () => { const list = await api.listArtifacts(); const first = (list.artifacts || [])[0]; if (!first) return 'No artifacts to upload yet.'; const r = await api.boxUploadArtifact(first.id); return (r as { error?: string }).error ?? 'Proposed Box upload approval — see Inbox.'; })}>Upload an artifact (approval)</button>
+                        </div>
+                      )}
+                      {c.name === 'agentmail' && c.enabled && (
+                        <div className="actions"><button className="secondary" disabled={busyAction === c.name + 'List inboxes'} onClick={() => void connAction(c.name, 'List inboxes', async () => { const r = await api.agentmailInboxes() as { error?: string; inboxes?: { email?: string; id?: string }[] }; return r.error ?? ((r.inboxes || []).length ? (r.inboxes || []).map((i) => i.email || i.id || '').join(', ') : 'No inboxes.'); })}>List inboxes</button></div>
+                      )}
+                      {c.name === 'browserbase' && c.enabled && (
+                        <BrowserFetch onAction={connAction} name={c.name} busy={busyAction === c.name + 'Fetch (approval)'} />
+                      )}
+                      {c.name === 'vocal-bridge' && c.enabled && (
+                        <div className="actions">
+                          <button className="secondary" disabled={busyAction === c.name + 'Status'} onClick={() => void connAction(c.name, 'Status', async () => { const r = await api.vocalStatus() as { error?: string; status?: string }; return r.error ?? `Status: ${r.status ?? 'ok'}`; })}>Status</button>
+                          <button className="secondary" disabled={busyAction === c.name + 'Request start-call token (approval)'} onClick={() => void connAction(c.name, 'Request start-call token (approval)', async () => { const r = await api.vocalCallToken(); return (r as { error?: string }).error ?? 'Proposed call-token approval — see Inbox.'; })}>Request start-call token (approval)</button>
+                        </div>
+                      )}
+                      {out && <div className="conn-out small">{out}</div>}
+                    </div>
+                  )}
+                </React.Fragment>
+              );
+            })}
+            {!connectors.length && <div className="empty">No connectors configured.</div>}
+          </ListGroup>
+
+          <SectionLabel>Appearance</SectionLabel>
+          <ListGroup>
+            <div style={{ padding: 12 }}>
               <SegmentedControl small label="Appearance" value={theme} onChange={(v) => setTheme(v as 'light' | 'dark' | 'auto')} options={[
                 { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'auto', label: 'Auto' },
               ]} />
             </div>
-          </Card>
+          </ListGroup>
+
+          <SectionLabel>Data</SectionLabel>
+          <ListGroup>
+            <ListRow title="Reset demo data" subtitle="Clears budgets, chats, and memory edits" onClick={() => void resetDemo()} />
+          </ListGroup>
         </>
       )}
     </div>

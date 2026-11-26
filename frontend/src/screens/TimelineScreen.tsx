@@ -1,15 +1,28 @@
 import React from 'react';
-import { Card, PageHeader, Skeleton, EmptyState } from '../components/ui';
+import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState } from '../components/ui';
 import * as api from '../api';
 import { useAppStore } from '../store/store';
 
 type Ev = { ts: number; kind: string; summary: string };
+
+function dayLabel(ts: number): string {
+  const d = new Date(ts * 1000);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return 'Today';
+  const y = new Date(today.getTime() - 86400000);
+  if (d.toDateString() === y.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+}
+function timeShort(ts: number): string {
+  return new Date(ts * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
 
 export function TimelineScreen() {
   const [events, setEvents] = React.useState<Ev[]>([]);
   const [cp, setCp] = React.useState<{ id: number; label: string; ts: number } | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [status, setStatus] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const load = React.useCallback(async () => {
@@ -18,14 +31,14 @@ export function TimelineScreen() {
       const d = await api.getTimeline(100);
       setEvents(d.events || []);
       setCp(d.checkpoint ?? null);
-      setStatus(d.checkpoint ? `Latest checkpoint #${d.checkpoint.id}: ${d.checkpoint.label} (${new Date(d.checkpoint.ts * 1000).toISOString().slice(0, 19).replace('T', ' ')})` : 'No checkpoints yet.');
+      setStatus(d.checkpoint ? `Latest checkpoint #${d.checkpoint.id}: ${d.checkpoint.label}` : 'No checkpoints yet.');
     } catch { setEvents([]); }
     finally { setLoading(false); }
   }, []);
 
   React.useEffect(() => { void load(); }, [load]);
 
-  const checkpoint = async () => { await api.makeCheckpoint(); pushToast('Snapshot saved.'); await load(); };
+  const checkpoint = async () => { setBusy(true); try { await api.makeCheckpoint(); pushToast('Snapshot saved.'); await load(); } finally { setBusy(false); } };
   const undo = async () => {
     const d = await api.undoTimeline();
     setStatus(d.error ? String(d.error) : `Restored checkpoint #${d.restored?.id}.`);
@@ -34,29 +47,47 @@ export function TimelineScreen() {
 
   const canUndo = !!(cp && events.length);
 
+  const groups: { label: string; items: Ev[] }[] = [];
+  for (const e of events) {
+    const last = groups[groups.length - 1];
+    if (last && last.label === dayLabel(e.ts)) last.items.push(e);
+    else groups.push({ label: dayLabel(e.ts), items: [e] });
+  }
+
   return (
     <div className="page-scroll">
-      <PageHeader title="Timeline" />
-      <Card>
-        <div className="actions">
-          <button className="go" onClick={() => void checkpoint()}>Snapshot data</button>
-          <button className="secondary" onClick={() => void undo()} disabled={!canUndo}>Undo last change</button>
-        </div>
-        <div className="small" style={{ marginTop: 8 }}>{status}</div>
-        {loading && !events.length ? <Skeleton lines={4} /> : !events.length ? (
-          <EmptyState message="No events yet." />
-        ) : (
-          <div className="tl-wrap">
-            {events.map((e, idx) => (
-              <div key={`${e.ts}-${idx}`} className="tl-item">
-                <span className="tl-dot" aria-hidden="true" />
-                <div className="tl-time">{new Date(e.ts * 1000).toISOString().slice(0, 19).replace('T', ' ')} · {e.kind}</div>
-                <div className="tl-summary">{e.summary}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
+      <PageHeader title="Timeline" subtitle={status || undefined} actionLabel="+" onAction={() => void checkpoint()} actionBusy={busy} />
+      {loading && !events.length ? <Skeleton lines={4} /> : !events.length ? (
+        <ListGroup><div style={{ padding: 4 }}><EmptyState message="No events yet." actionLabel="Snapshot data" onAction={() => void checkpoint()} /></div></ListGroup>
+      ) : (
+        <>
+          {canUndo && (
+            <div style={{ maxWidth: 'var(--content-max)', margin: '0 auto 8px', width: '100%', textAlign: 'right' }}>
+              <button className="link-btn" onClick={() => void undo()}>Undo last change</button>
+            </div>
+          )}
+          {groups.map((g) => (
+            <React.Fragment key={g.label}>
+              <SectionLabel>{g.label}</SectionLabel>
+              <ListGroup>
+                {g.items.map((e, idx) => (
+                  <div key={`${e.ts}-${idx}`} className="list-row" style={{ minHeight: 56 }}>
+                    <span className="list-leading" aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--blue)', margin: '0 13px' }} />
+                    <span className="list-main">
+                      <span className="list-title" style={{ fontWeight: 500, fontSize: 15 }}>{e.summary}</span>
+                      <span className="list-sub">{e.kind}</span>
+                    </span>
+                    <span className="list-trailing">{timeShort(e.ts)}</span>
+                    {canUndo && idx === 0 && groups.indexOf(g) === 0 && (
+                      <button className="link-btn" style={{ flex: 'none' }} onClick={() => void undo()}>Undo</button>
+                    )}
+                  </div>
+                ))}
+              </ListGroup>
+            </React.Fragment>
+          ))}
+        </>
+      )}
     </div>
   );
 }

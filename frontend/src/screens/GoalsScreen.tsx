@@ -1,17 +1,20 @@
 import React from 'react';
-import { Card, PageHeader, Skeleton, EmptyState } from '../components/ui';
+import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState, Sheet, SheetHeader } from '../components/ui';
 import * as api from '../api';
 
 type Goal = { id: number; title: string; description: string; progress: number; status: string; milestones: { id: number; title: string; done: boolean }[] };
+
+const CATEGORIES = ['Health', 'Relationships', 'Finance', 'Career', 'Interests', 'Productivity', 'Other'];
 
 export function GoalsScreen() {
   const [goals, setGoals] = React.useState<Goal[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [expanded, setExpanded] = React.useState(false);
-  const [expandedId, setExpandedId] = React.useState<number | null>(null);
-  const [showForm, setShowForm] = React.useState(false);
+  const [detail, setDetail] = React.useState<Goal | null>(null);
+  const [createOpen, setCreateOpen] = React.useState(false);
   const [title, setTitle] = React.useState('');
   const [desc, setDesc] = React.useState('');
+  const [category, setCategory] = React.useState('Health');
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -20,6 +23,13 @@ export function GoalsScreen() {
   }, []);
 
   React.useEffect(() => { void load(); }, [load]);
+
+  React.useEffect(() => {
+    if (detail) {
+      const g = goals.find((x) => x.id === detail.id);
+      if (g) setDetail(g);
+    }
+  }, [goals, detail?.id]);
 
   const toggle = async (g: Goal) => {
     await api.setGoalProgress(g.id, g.progress >= 100 ? 0 : 100);
@@ -33,89 +43,113 @@ export function GoalsScreen() {
 
   const addGoal = async () => {
     const t = title.trim(); if (!t) return;
-    const r = await api.createGoal(t, desc.trim()) as { error?: string };
+    const prefix = category && category !== 'Other' ? `[${category}] ` : '';
+    const r = await api.createGoal(prefix + t, desc.trim()) as { error?: string };
     if (r.error) return;
-    setTitle(''); setDesc(''); setShowForm(false); await load();
+    setTitle(''); setDesc(''); setCreateOpen(false); await load();
   };
 
-  const sections = [
-    { key: 'tracking', dot: 'dot-green', label: 'Tracking', color: 'label-green', items: goals.filter((g) => g.status !== 'done') },
-    { key: 'done', dot: 'dot-blue', label: 'Goals', color: 'label-blue', items: goals.filter((g) => g.status === 'done') },
-  ];
+  const tracking = goals.filter((g) => g.status !== 'done');
+  const done = goals.filter((g) => g.status === 'done');
+
+  const renderRows = (items: Goal[]) => items.map((g) => {
+    const isDone = g.progress >= 100;
+    const next = (g.milestones || []).find((m) => !m.done);
+    return (
+      <div key={g.id} className="list-row" role="button" tabIndex={0} aria-label={`Open ${g.title}`} onClick={() => setDetail(g)} onKeyDown={(e) => { if (e.key === 'Enter') setDetail(g); }} style={{ cursor: 'pointer' }}>
+        <button className={`row-check${isDone ? ' checked' : ''}`} role="checkbox" aria-checked={isDone} aria-label={`${isDone ? 'Reopen ' : 'Complete '}${g.title}`} onClick={(e) => { e.stopPropagation(); void toggle(g); }}>
+          {isDone ? '✓' : ''}
+        </button>
+        <span className="list-main">
+          <span className="list-title">{g.title}</span>
+          <span className="list-sub">{next ? `Next: ${next.title}` : g.description || `${g.progress}% complete`}</span>
+          <span className="goalbar" style={{ marginTop: 6 }}><div style={{ width: `${g.progress}%` }} /></span>
+        </span>
+      </div>
+    );
+  });
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Goals" />
-      <Card>
-        <div id="goal-list">
-          {loading && !goals.length ? <Skeleton lines={3} /> : !goals.length ? (
-            <EmptyState message="No goals yet — set one below." />
-          ) : sections.map((sec) => {
-            if (!sec.items.length) return null;
-            const VISIBLE = 3;
-            const visible = sec.key === 'tracking' && !expanded ? sec.items.slice(0, VISIBLE) : sec.items;
-            return (
-              <React.Fragment key={sec.key}>
-                <div className="goal-section-head"><span className={`dot ${sec.dot}`} aria-hidden="true" /><span className={sec.color}>{sec.label}</span></div>
-                {visible.map((g) => {
-                  const done = g.progress >= 100;
-                  const next = (g.milestones || []).find((m) => !m.done);
-                  const isOpen = expandedId === g.id;
-                  return (
-                    <div key={g.id}>
-                      <div className="goal-row" onClick={() => setExpandedId(isOpen ? null : g.id)} role="button" aria-expanded={isOpen} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setExpandedId(isOpen ? null : g.id); }}>
-                        <button className="goal-check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Reopen ' : 'Complete '}${g.title}`} onClick={(e) => { e.stopPropagation(); void toggle(g); }}>
-                          {done ? '✓' : ''}
-                        </button>
-                        <div className="goal-main">
-                          <div className="goal-title">{g.title}</div>
-                          <div className="goal-desc">{next ? `Next: ${next.title}` : g.description || `${g.progress}% complete`}</div>
-                          <div className="goalbar"><div style={{ width: `${g.progress}%` }} /></div>
-                        </div>
-                      </div>
-                      {isOpen && (
-                        <div className="milestone-list">
-                          {(g.milestones || []).map((m) => (
-                            <div key={m.id} className={`milestone-item${m.done ? ' done' : ''}`}>
-                              <button className="milestone-check" role="checkbox" aria-checked={m.done} aria-label={`${m.done ? 'Reopen ' : 'Complete '}${m.title}`} onClick={() => void toggleMilestone(g, m)}>{m.done ? '✓' : ''}</button>
-                              <span className="milestone-label">{m.title}</span>
-                            </div>
-                          ))}
-                          <MilestoneAdder goalId={g.id} onAdded={load} />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {sec.key === 'tracking' && sec.items.length > VISIBLE && (
+      <PageHeader title="Goals" subtitle={goals.length ? `${tracking.length} active · ${done.length} done` : undefined} actionLabel="+" onAction={() => setCreateOpen(true)} />
+
+      <div id="goal-list">
+        {loading && !goals.length ? <Skeleton lines={3} /> : !goals.length ? (
+          <ListGroup><div style={{ padding: 4 }}><EmptyState message="No goals yet." actionLabel="New goal" onAction={() => setCreateOpen(true)} /></div></ListGroup>
+        ) : (
+          <>
+            {tracking.length > 0 && (
+              <>
+                <SectionLabel>Tracking</SectionLabel>
+                <ListGroup>{renderRows(expanded ? tracking : tracking.slice(0, 3))}</ListGroup>
+                {tracking.length > 3 && (
                   <button className="more-row" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                    <span aria-hidden="true">⠿</span> Show {expanded ? 'fewer' : `${sec.items.length - VISIBLE} more`}
+                    {expanded ? 'Show fewer' : `Show ${tracking.length - 3} more`}
                   </button>
                 )}
-              </React.Fragment>
-            );
-          })}
-        </div>
-        <div className="sep" />
-        <button className="new-goal-toggle" aria-expanded={showForm} aria-controls="goal-new-form" onClick={() => setShowForm(!showForm)}>+ New goal</button>
-        {showForm && (
-          <div className="new-goal-form" id="goal-new-form">
-            <div className="row"><input type="text" placeholder="Goal title" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Goal title" /></div>
-            <div className="row"><input type="text" placeholder="Optional description" value={desc} onChange={(e) => setDesc(e.target.value)} aria-label="Goal description" /></div>
-            <div className="row"><button className="go" onClick={() => void addGoal()}>Add goal</button></div>
-          </div>
+              </>
+            )}
+            {done.length > 0 && (
+              <>
+                <SectionLabel>Goals</SectionLabel>
+                <ListGroup>{renderRows(done)}</ListGroup>
+              </>
+            )}
+          </>
         )}
-      </Card>
+      </div>
+
+      <Sheet open={createOpen} onClose={() => setCreateOpen(false)} label="New goal">
+        <SheetHeader title="New goal" onClose={() => setCreateOpen(false)} onSave={() => void addGoal()} />
+        <label className="form-label">Category</label>
+        <div className="chip-row" role="radiogroup" aria-label="Goal category">
+          {CATEGORIES.map((c) => (
+            <button key={c} type="button" className="chip" aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>
+          ))}
+        </div>
+        <label className="form-label" htmlFor="goal-title">Title</label>
+        <input id="goal-title" type="text" placeholder="Goal title" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Goal title" />
+        <label className="form-label" htmlFor="goal-desc">Description</label>
+        <input id="goal-desc" type="text" placeholder="Optional description" value={desc} onChange={(e) => setDesc(e.target.value)} aria-label="Goal description" />
+      </Sheet>
+
+      <GoalDetail goal={detail} onClose={() => setDetail(null)} onChange={load} onToggleMilestone={toggleMilestone} />
     </div>
   );
 }
 
-function MilestoneAdder({ goalId, onAdded }: { goalId: number; onAdded: () => Promise<void> }) {
-  const [t, setT] = React.useState('');
+function GoalDetail({ goal, onClose, onChange, onToggleMilestone }: { goal: Goal | null; onClose: () => void; onChange: () => Promise<void>; onToggleMilestone: (g: Goal, m: { id: number; done: boolean }) => Promise<void> }) {
+  const [msTitle, setMsTitle] = React.useState('');
+  const [progress, setProgress] = React.useState(0);
+  React.useEffect(() => { if (goal) setProgress(goal.progress); }, [goal?.id, goal?.progress]);
+  if (!goal) return <Sheet open={false} onClose={onClose} label="Goal detail">{null}</Sheet>;
+  const calc = goal.milestones?.length ? Math.round(((goal.milestones.filter((m) => m.done).length) / goal.milestones.length) * 100) : goal.progress;
   return (
-    <div className="row">
-      <input type="text" placeholder="Milestone…" value={t} onChange={(e) => setT(e.target.value)} aria-label="New milestone" />
-      <button className="secondary" onClick={async () => { if (!t.trim()) return; await api.addMilestone(goalId, t.trim()); setT(''); await onAdded(); }}>Add</button>
-    </div>
+    <Sheet open={!!goal} onClose={onClose} label={`Goal ${goal.title}`}>
+      <SheetHeader title={goal.title} onClose={onClose} />
+      <p className="small">{goal.description || 'No description.'}</p>
+      <div className="form-label">Progress · {goal.progress}%</div>
+      <div className="goalbar"><div style={{ width: `${goal.progress}%` }} /></div>
+      <div className="form-label">Milestones{goal.milestones?.length ? ` · ${calc}%` : ''}</div>
+      <ListGroup>
+        {(goal.milestones || []).map((m) => (
+          <div key={m.id} className="list-row" style={{ minHeight: 48 }}>
+            <button className={`row-check${m.done ? ' checked' : ''}`} role="checkbox" aria-checked={m.done} aria-label={`${m.done ? 'Reopen ' : 'Complete '}${m.title}`} onClick={() => void onToggleMilestone(goal, m)}>{m.done ? '✓' : ''}</button>
+            <span className="list-main"><span className="list-title" style={{ fontWeight: m.done ? 400 : 600, textDecoration: m.done ? 'line-through' : 'none' }}>{m.title}</span></span>
+          </div>
+        ))}
+        {(goal.milestones || []).length === 0 && <div className="small" style={{ padding: 12 }}>No milestones yet.</div>}
+      </ListGroup>
+      <div className="row">
+        <input type="text" placeholder="New milestone…" value={msTitle} onChange={(e) => setMsTitle(e.target.value)} aria-label="New milestone" />
+        <button className="go go-sm" onClick={async () => { if (!msTitle.trim()) return; await api.addMilestone(goal.id, msTitle.trim()); setMsTitle(''); await onChange(); }}>Add</button>
+      </div>
+      <label className="form-label" htmlFor="goal-prog">Set progress</label>
+      <div className="row">
+        <input id="goal-prog" type="range" min={0} max={100} value={progress} onChange={(e) => setProgress(Number(e.target.value))} aria-label="Progress" />
+        <span>{progress}%</span>
+        <button className="secondary" onClick={async () => { await api.setGoalProgress(goal.id, progress); await onChange(); }}>Set</button>
+      </div>
+    </Sheet>
   );
 }

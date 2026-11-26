@@ -1,5 +1,5 @@
 import React from 'react';
-import { Card, PageHeader, Skeleton, EmptyState } from '../components/ui';
+import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState, Sheet, SheetHeader } from '../components/ui';
 import * as api from '../api';
 import { useAppStore } from '../store/store';
 
@@ -25,9 +25,11 @@ type Idea = { id: number; title: string; body: string; kind: string; status: str
 export function IdeasScreen() {
   const [ideas, setIdeas] = React.useState<Idea[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [createOpen, setCreateOpen] = React.useState(false);
   const [title, setTitle] = React.useState('');
   const [body, setBody] = React.useState('');
   const [kind, setKind] = React.useState('reminder');
+  const [menuFor, setMenuFor] = React.useState<Idea | null>(null);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const load = React.useCallback(async () => {
@@ -39,7 +41,6 @@ export function IdeasScreen() {
   React.useEffect(() => { void load(); }, [load]);
 
   const open = ideas.filter((i) => i.status === 'open');
-  const done = ideas.filter((i) => i.status !== 'open');
 
   const accept = async (id: number) => { try { await api.acceptIdea(id); pushToast('Idea accepted.'); await load(); } catch { /* ignore */ } };
   const dismiss = async (id: number) => { try { await api.dismissIdea(id); await load(); } catch { /* ignore */ } };
@@ -48,69 +49,76 @@ export function IdeasScreen() {
     const t = title.trim(); if (!t) return;
     const r = await api.createIdea(t, body.trim(), kind) as { error?: string };
     if (r.error) { pushToast(r.error); return; }
-    setTitle(''); setBody(''); await load();
+    setTitle(''); setBody(''); setCreateOpen(false); await load();
   };
+
+  const addFromTile = (label: string) => { setTitle(label); setCreateOpen(true); };
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Ideas" />
-      <h3 className="section-label">You can…</h3>
-      <div className="ideas-suggest" role="list" aria-label="Suggested starters">
+      <PageHeader title="Ideas" subtitle="Suggestions based on what I know" actionLabel="+" onAction={() => setCreateOpen(true)} />
+
+      <SectionLabel>You can…</SectionLabel>
+      <div className="ideas-car" role="list" aria-label="Suggested starters">
         {HEROES.map((h) => (
-          <div key={h.title} className="idea-hero" role="listitem">
+          <div key={h.title} className="idea-hero idea-hero-fixed" role="listitem">
             <span className="idea-emoji" aria-hidden="true">{h.emoji}</span>
-            <div><strong>{h.title}</strong><span className="small">{h.body}</span></div>
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ display: 'block' }}>{h.title}</strong>
+              <span className="small idea-body-clamp" style={{ display: 'block' }}>{h.body}</span>
+            </div>
           </div>
         ))}
       </div>
 
-      <Card>
-        <h3 className="card-title"><span className="dot dot-blue" aria-hidden="true" /> Your ideas</h3>
-        <div className="small">Suggestions based on what I know</div>
-        <div className="idea-list">
-          {loading && !ideas.length ? <Skeleton lines={2} /> : !open.length && !done.length ? (
-            <EmptyState message="No ideas yet — the agent will suggest some from memory." />
-          ) : (
-            <>
-              {!open.length && <div className="empty">No open ideas — later ones appear below.</div>}
-              {open.map((i) => (
-                <div key={i.id} className="idea-row">
-                  <div className="idea-head"><span className="idea-title">{i.title}</span><span className="idea-kind">{i.kind}</span></div>
-                  <div className="idea-body">{i.body}</div>
-                  <div className="actions idea-actions">
-                    <button className="go" onClick={() => void accept(i.id)}>Accept</button>
-                    <button className="secondary" onClick={() => void dismiss(i.id)}>Dismiss</button>
-                  </div>
-                </div>
-              ))}
-              {done.map((i) => (
-                <div key={i.id} className="idea-done">{i.status === 'accepted' ? '✓ ' : '✕ '}{i.title}</div>
-              ))}
-            </>
-          )}
-        </div>
-      </Card>
+      <SectionLabel>Your ideas</SectionLabel>
+      {loading && !ideas.length ? <Skeleton lines={2} /> : !open.length ? (
+        <ListGroup><div style={{ padding: 4 }}><EmptyState message="No ideas yet." actionLabel="New idea" onAction={() => setCreateOpen(true)} /></div></ListGroup>
+      ) : (
+        <ListGroup>
+          {open.map((i) => (
+            <div key={i.id} className="list-row">
+              <span className="list-main">
+                <span className="list-title">{i.title}</span>
+                {i.body && <span className="list-sub">{i.body}</span>}
+              </span>
+              {i.kind && <span className="idea-kind">{i.kind}</span>}
+              <button className="feed-action-btn" aria-label={`Add ${i.title}`} title="Add" onClick={() => void accept(i.id)} style={{ background: 'var(--ink)', color: 'var(--bg)' }}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </button>
+              <span className="menu-wrap">
+                <button className="feed-action-btn" aria-label={`Options for ${i.title}`} aria-haspopup="menu" onClick={() => setMenuFor(menuFor?.id === i.id ? null : i)}>…</button>
+                {menuFor?.id === i.id && (
+                  <span className="menu-pop" role="menu">
+                    <button className="menu-pop-item" role="menuitem" onClick={() => { void dismiss(i.id); setMenuFor(null); }}>Dismiss</button>
+                  </span>
+                )}
+              </span>
+            </div>
+          ))}
+        </ListGroup>
+      )}
 
-      <Card>
-        <h3 className="card-title">New idea</h3>
-        <div className="row"><input type="text" placeholder="e.g. Batch Saturday breakfasts" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Idea title" /></div>
-        <div className="row"><input type="text" placeholder="Why it helps…" value={body} onChange={(e) => setBody(e.target.value)} aria-label="Idea description" /></div>
-        <div className="row">
-          <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Idea kind">
-            <option value="reminder">Reminder</option><option value="task">Task</option><option value="approval">Approval</option><option value="memory">Memory</option>
-          </select>
-          <button className="go" onClick={() => void create()}>Add</button>
-        </div>
-      </Card>
-
-      <h3 className="section-label">Try asking</h3>
+      <SectionLabel>Try asking</SectionLabel>
       <div className="tiles" role="list" aria-label="Example requests">
         {TILES.map((t) => (
-          <button key={t.label} className="tile" role="listitem" onClick={() => { setTitle(t.label); }}>
+          <button key={t.label} className="tile" role="listitem" onClick={() => addFromTile(t.label)}>
             <span className="tile-emoji" aria-hidden="true">{t.emoji}</span><span>{t.label}</span>
           </button>
         ))}
       </div>
+
+      <Sheet open={createOpen} onClose={() => setCreateOpen(false)} label="New idea">
+        <SheetHeader title="New idea" onClose={() => setCreateOpen(false)} onSave={() => void create()} />
+        <label className="form-label" htmlFor="idea-title">Title</label>
+        <input id="idea-title" type="text" placeholder="e.g. Batch Saturday breakfasts" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Idea title" />
+        <label className="form-label" htmlFor="idea-body">Why it helps</label>
+        <input id="idea-body" type="text" placeholder="Why it helps…" value={body} onChange={(e) => setBody(e.target.value)} aria-label="Idea description" />
+        <label className="form-label" htmlFor="idea-kind">Kind</label>
+        <select id="idea-kind" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Idea kind">
+          <option value="reminder">Reminder</option><option value="task">Task</option><option value="approval">Approval</option><option value="memory">Memory</option>
+        </select>
+      </Sheet>
     </div>
   );
 }

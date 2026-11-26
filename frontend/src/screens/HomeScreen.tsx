@@ -1,6 +1,7 @@
 import React from 'react';
-import { Card, PageHeader, Skeleton } from '../components/ui';
-import { fmtMoney, fmtRunway } from '../store/store';
+import { Skeleton, SectionLabel, ListGroup, ListRow } from '../components/ui';
+import { fmtMoney } from '../store/store';
+import { Avatar } from '../avatar/Avatar';
 import * as api from '../api';
 
 type HomeData = {
@@ -12,6 +13,13 @@ type HomeData = {
   goals?: { id: number; title: string; progress: number }[];
   budget?: { spent: number; abs_cap?: number; hard_stop?: number; projected_days: number | null; cache_hit_pct: number };
 };
+
+function greeting(): string {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning';
+  if (h < 18) return 'Good afternoon';
+  return 'Good evening';
+}
 
 export function HomeScreen() {
   const [data, setData] = React.useState<HomeData | null>(null);
@@ -34,81 +42,107 @@ export function HomeScreen() {
   if (loading && !data) {
     return (
       <div className="page-scroll">
-        <PageHeader title="Home" />
+        <h1 className="tab-title">{greeting()}</h1>
         <Skeleton lines={3} />
       </div>
     );
   }
 
-  const briefingText = (data?.briefing?.text || 'A quiet household day.').replace(/\s*\(mock briefing\)/gi, '').trim() || 'A quiet household day.';
+  const briefingText = (data?.briefing?.text || '').replace(/\s*\(mock briefing\)/gi, '').trim();
   const due = data?.due_now?.length ? data.due_now : data?.due_today || [];
+  const todayRows = due.slice(0, 3);
   const pending = data?.approvals?.pending_count ?? 0;
-  const feed = data?.feed || [];
+  const feed = (data?.feed || []).slice(0, 2);
   const goals = data?.goals || [];
   const b = data?.budget || { spent: 0, abs_cap: 0, hard_stop: 0, projected_days: null, cache_hit_pct: 0 };
-  const pct = b.hard_stop ? Math.min(100, (100 * b.spent) / b.hard_stop) : 0;
+  const cap = b.abs_cap || b.hard_stop || 0;
+  const pct = cap ? Math.min(100, (100 * b.spent) / cap) : 0;
+  const dateStr = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Home" />
-      <div className="briefing-card"><Card className="briefing"><div style={{ fontSize: 18, lineHeight: 1.5 }}>{briefingText}</div></Card></div>
-      <div className="home-grid">
-        <Card>
-          <h3 className="card-title">Today</h3>
-          <div className="card-body">
-            {due.length ? due.map((i) => (
-              <div key={i.id} className="home-row"><span className="home-row-title">{i.title}</span><span className="small">{i.kind}</span></div>
-            )) : <div className="empty">Nothing due — enjoy the quiet.</div>}
-          </div>
-        </Card>
-        <Card>
-          <h3 className="card-title">Needs your call</h3>
-          <div className="card-body">
-            {pending > 0 ? (
-              <div>{pending} waiting in the <button className="link-btn" style={{ display: 'inline', padding: 0 }} onClick={() => go('inbox')}>Inbox</button></div>
-            ) : <div className="empty">No approvals waiting.</div>}
-          </div>
-        </Card>
-        <Card>
-          <h3 className="card-title">Latest feed</h3>
-          <div className="card-body">
-            {feed.length ? feed.slice(0, 3).map((f, idx) => (
-              <div key={idx} className="home-row"><span className="home-row-title">{f.title}</span></div>
-            )) : <div className="empty">No feed yet — generate one in the Feed tab.</div>}
-            {feed.length > 0 && <button className="link-btn" onClick={() => go('feed')}>View feed →</button>}
-          </div>
-        </Card>
-        <Card>
-          <h3 className="card-title">Goals</h3>
-          <div className="card-body">
-            {goals.length ? goals.map((g) => (
-              <div key={g.id}>
-                <div className="home-goal-row"><span className="home-goal-name">{g.title}</span><span className="home-goal-pct">{g.progress}%</span></div>
-                <div className="goalbar"><div style={{ width: `${g.progress}%` }} /></div>
-              </div>
-            )) : <div className="empty">No goals yet.</div>}
-            {goals.length > 0 && <button className="link-btn" onClick={() => go('goals')}>View goals →</button>}
-          </div>
-        </Card>
-        <Card>
-          <h3 className="card-title">Budget</h3>
-          <div className="card-body">
-            <div className="home-budget-line">{fmtMoney(b.spent)} of {fmtMoney(b.abs_cap || b.hard_stop || 0)} used</div>
-            <div className="bar"><div style={{ width: `${pct}%` }} /></div>
-            <div className="small">Runway {fmtRunway(b.projected_days)} · Cache {Number(b.cache_hit_pct || 0).toFixed(0)}%</div>
-            <button className="link-btn" onClick={() => go('budget')}>Details →</button>
-          </div>
-        </Card>
-        <Card>
-          <h3 className="card-title">Quick actions</h3>
-          <div className="actions">
-            <button className="go" onClick={() => go('chat')}>Chat</button>
-            <button className="secondary" onClick={() => go('feed')}>Feed</button>
-            <button className="secondary" onClick={() => go('ideas')}>Ideas</button>
-            <button className="secondary" onClick={() => go('goals')}>Goals</button>
-          </div>
-        </Card>
+      <div className="page-head">
+        <div className="page-head-text">
+          <h1 className="tab-title">{greeting()}</h1>
+          <p className="page-subtitle">{dateStr}</p>
+        </div>
+        <div className="page-head-actions"><Avatar size="sm" /></div>
       </div>
+
+      {(briefingText || todayRows.length > 0) && (
+        <>
+          <SectionLabel>Today</SectionLabel>
+          <ListGroup>
+            {briefingText && <div style={{ padding: '14px 16px', fontSize: 16, lineHeight: 1.45 }}>{briefingText}</div>}
+            {todayRows.map((i) => (
+              <ListRow
+                key={i.id}
+                leading={<span className="dot dot-green" aria-hidden="true" />}
+                title={i.title}
+                subtitle={i.kind}
+                trailing={<span>{i.next_run ? new Date(i.next_run * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}</span>}
+                onClick={() => go('reminders')}
+              />
+            ))}
+          </ListGroup>
+        </>
+      )}
+
+      {pending > 0 && (
+        <>
+          <SectionLabel right={<button className="link-btn" onClick={() => go('inbox')}>View inbox</button>}>Needs you</SectionLabel>
+          <ListGroup>
+            <ListRow
+              leading={<span className="dot dot-blue" aria-hidden="true" />}
+              title={`${pending} approval${pending === 1 ? '' : 's'} waiting`}
+              subtitle="Review before anything changes"
+              onClick={() => go('inbox')}
+            />
+          </ListGroup>
+        </>
+      )}
+
+      {goals.length > 0 && (
+        <>
+          <SectionLabel right={<button className="link-btn" onClick={() => go('goals')}>All goals</button>}>Goals</SectionLabel>
+          <ListGroup>
+            {goals.slice(0, 3).map((g) => (
+              <ListRow
+                key={g.id}
+                leading={<span className="list-trailing" style={{ fontWeight: 600 }}>{g.progress}%</span>}
+                title={g.title}
+                trailing={<span className="goalbar" style={{ width: 72, margin: 0 }}><span style={{ width: `${g.progress}%`, display: 'block', height: '100%', background: 'var(--green)', borderRadius: 2 }} /></span>}
+                onClick={() => go('goals')}
+              />
+            ))}
+          </ListGroup>
+        </>
+      )}
+
+      {feed.length > 0 && (
+        <>
+          <SectionLabel right={<button className="link-btn" onClick={() => go('feed')}>All feed</button>}>Latest from Feed</SectionLabel>
+          <ListGroup>
+            {feed.map((f, idx) => (
+              <ListRow key={idx} title={f.title} onClick={() => go('feed')} />
+            ))}
+          </ListGroup>
+        </>
+      )}
+
+      <SectionLabel>Budget</SectionLabel>
+      <ListGroup>
+        <ListRow
+          title={`${fmtMoney(b.spent)} of ${fmtMoney(cap)}`}
+          subtitle={`${Number(b.cache_hit_pct || 0).toFixed(0)}% cached`}
+          trailing={
+            <span className="budget-ring" aria-hidden="true" style={{ marginLeft: 0 }}>
+              <svg viewBox="0 0 24 24"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className="ring-fg" cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg>
+            </span>
+          }
+          onClick={() => go('budget')}
+        />
+      </ListGroup>
     </div>
   );
 }

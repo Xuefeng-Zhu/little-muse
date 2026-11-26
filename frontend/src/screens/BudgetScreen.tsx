@@ -1,5 +1,5 @@
 import React from 'react';
-import { Card, PageHeader, Skeleton } from '../components/ui';
+import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState } from '../components/ui';
 import * as api from '../api';
 import { fmtMoney, fmtRunway } from '../store/store';
 
@@ -16,64 +16,73 @@ export function BudgetScreen() {
 
   React.useEffect(() => { void load(); }, [load]);
 
-  if (loading && !budget) return <div className="page-scroll"><PageHeader title="Budget" /><Skeleton lines={4} /></div>;
-  if (!budget) return <div className="page-scroll"><PageHeader title="Budget" /><Card><div className="empty">Unable to load budget.</div></Card></div>;
+  if (loading && !budget) return <div className="page-scroll"><PageHeader title="Budget details" /><Skeleton lines={4} /></div>;
+  if (!budget) return <div className="page-scroll"><PageHeader title="Budget details" /><ListGroup><div style={{ padding: 4 }}><EmptyState message="Unable to load budget." /></div></ListGroup></div>;
 
-  const pct = budget.hard_stop ? Math.min(100, (100 * budget.spent) / budget.hard_stop) : 0;
+  const cap = budget.hard_stop || 1;
+  const pct = Math.min(100, (100 * budget.spent) / cap);
   const features = Object.entries(budget.per_feature || {}).map(([k, v]) => ({ k, v }));
-  const buckets = Object.entries(budget.per_bucket || {}).map(([k, v]) => ({ k, v }));
+  const maxF = Math.max(1, ...features.map((f) => f.v.spent), budget.spent || 1);
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Budget" />
-      <Card>
-        <div className="big">{fmtMoney(budget.spent)} spent</div>
-        <div>{fmtMoney(budget.remaining)} left to the {fmtMoney(budget.hard_stop)} hard stop ({fmtMoney(budget.abs_cap)} product cap)</div>
-        <div className="bar" role="progressbar" aria-label="Budget used" aria-valuenow={Math.round(pct)}><div className={budget.readonly ? 'full' : budget.terse ? 'warn' : ''} style={{ width: `${pct}%` }} /></div>
-        <div className="small" style={{ marginTop: 8 }}>
-          Mode: <span className={`mode ${budget.mode}`}>{budget.mode}</span>
-          {' '}· Cache hit: {Number(budget.cache_hit_pct || 0).toFixed(1)}%
-          {' '}· Today: {fmtMoney(budget.today_spent)} / {fmtMoney(budget.daily_cap)}
-          {' '}· Per-turn cap: {fmtMoney(budget.per_turn_cap)}
-          {' '}· Calls: {budget.calls}
-          {budget.projected_days != null ? ` · Projected runway: ${Math.round(budget.projected_days)} days` : ''}
-          {` · Runway ${fmtRunway(budget.projected_days)} · Provider ${budget.provider_display || budget.provider} (${budget.model})`}
-        </div>
-      </Card>
+      <PageHeader title="Budget details" subtitle={budget.mode ? `Mode: ${budget.mode}` : undefined} />
 
-      <Card>
-        <h3 className="card-title">Per-feature spend</h3>
+      <div style={{ maxWidth: 'var(--content-max)', margin: '0 auto', width: '100%' }}>
+        <svg className="budget-ring-lg" viewBox="0 0 120 120" role="img" aria-label={`Budget ${pct.toFixed(1)}% used`}>
+          <circle cx="60" cy="60" r="52" fill="none" stroke="var(--line-soft)" strokeWidth="10" />
+          <circle cx="60" cy="60" r="52" fill="none" stroke={budget.readonly ? 'var(--red)' : budget.terse ? 'var(--amber)' : 'var(--green)'} strokeWidth="10" strokeLinecap="round" strokeDasharray="326.7" strokeDashoffset={String(326.7 * (1 - pct / 100))} transform="rotate(-90 60 60)" />
+          <text x="60" y="56" textAnchor="middle" fontSize="22" fontWeight="700" fill="var(--ink)">{fmtMoney(budget.spent)}</text>
+          <text x="60" y="78" textAnchor="middle" fontSize="13" fill="var(--secondary)">of {fmtMoney(budget.hard_stop)}</text>
+        </svg>
+        <p className="small" style={{ textAlign: 'center' }}>{fmtMoney(budget.remaining)} left · cache {Number(budget.cache_hit_pct || 0).toFixed(1)}% · runway {fmtRunway(budget.projected_days)}</p>
+
+        <SectionLabel>Usage</SectionLabel>
+        <ListGroup>
+          <div className="list-row"><span className="list-main"><span className="list-title">Today</span></span><span className="list-trailing">{fmtMoney(budget.today_spent)} / {fmtMoney(budget.daily_cap)}</span></div>
+          <div className="list-row"><span className="list-main"><span className="list-title">Per-turn cap</span></span><span className="list-trailing">{fmtMoney(budget.per_turn_cap)}</span></div>
+          <div className="list-row"><span className="list-main"><span className="list-title">Calls</span></span><span className="list-trailing">{budget.calls}</span></div>
+          <div className="list-row"><span className="list-main"><span className="list-title">Provider</span><span className="list-sub">{budget.provider_display || budget.provider} · {budget.model}</span></span></div>
+        </ListGroup>
+
+        <SectionLabel>Spend by feature</SectionLabel>
         {features.length ? (
-          <table><thead><tr><th>Feature</th><th>Spent</th><th>Calls</th><th style={{ width: 140 }}>Share</th></tr></thead>
-            <tbody>{features.map(({ k, v }) => {
-              const max = Math.max(...features.map((f) => f.v.spent), budget.spent || 1);
-              const w = Math.min(100, max ? (100 * v.spent) / max : 0);
-              return <tr key={k}><td>{k}</td><td>{fmtMoney(v.spent)}</td><td>{v.calls}</td><td><div className="bar" style={{ margin: 0 }}><div style={{ width: `${w}%` }} /></div></td></tr>;
-            })}</tbody></table>
-        ) : <div className="empty">No calls yet.</div>}
-      </Card>
+          <ListGroup>
+            {features.map(({ k, v }) => {
+              const w = Math.min(100, (100 * v.spent) / maxF);
+              return (
+                <div key={k} className="list-row">
+                  <span className="list-main">
+                    <span className="list-title">{k}</span>
+                    <span className="goalbar" style={{ marginTop: 6 }}><div style={{ width: `${w}%` }} /></span>
+                  </span>
+                  <span className="list-trailing">{fmtMoney(v.spent)} · {v.calls}</span>
+                </div>
+              );
+            })}
+          </ListGroup>
+        ) : <ListGroup><div style={{ padding: 4 }}><EmptyState message="No calls yet." /></div></ListGroup>}
 
-      <Card>
-        <h3 className="card-title">Per-bucket spend</h3>
-        {buckets.length ? (
-          <table><thead><tr><th>Bucket</th><th>Spent</th><th>Calls</th><th style={{ width: 140 }}>Share</th></tr></thead>
-            <tbody>{buckets.map(({ k, v }) => {
-              const max = Math.max(...buckets.map((b) => b.v.spent), budget.spent || 1);
-              const w = Math.min(100, max ? (100 * v.spent) / max : 0);
-              return <tr key={k}><td>{k}</td><td>{fmtMoney(v.spent)}</td><td>{v.calls}</td><td><div className="bar" style={{ margin: 0 }}><div style={{ width: `${w}%` }} /></div></td></tr>;
-            })}</tbody></table>
-        ) : <div className="empty">No calls yet.</div>}
-      </Card>
-
-      <Card>
-        <h3 className="card-title">Recent calls</h3>
+        <SectionLabel>Recent calls</SectionLabel>
         {ledger.length ? (
-          <table><thead><tr><th>Time (UTC)</th><th>Feature</th><th>Cost</th><th>Status</th></tr></thead>
-          <tbody>{ledger.map((c, i) => <tr key={i}><td>{c.ts_iso.slice(0, 19).replace('T', ' ')}</td><td>{c.feature}</td><td>{fmtMoney(c.cost_usd)}</td><td>{c.status}</td></tr>)}</tbody></table>
-        ) : <div className="empty">No calls yet.</div>}
-      </Card>
+          <ListGroup>
+            {ledger.map((c, i) => (
+              <div key={i} className="list-row">
+                <span className="list-main">
+                  <span className="list-title">{c.feature}</span>
+                  <span className="list-sub">{c.ts_iso.slice(0, 19).replace('T', ' ')} UTC · {c.status}</span>
+                </span>
+                <span className="list-trailing">{fmtMoney(c.cost_usd)}</span>
+              </div>
+            ))}
+          </ListGroup>
+        ) : <ListGroup><div style={{ padding: 4 }}><EmptyState message="No calls yet." /></div></ListGroup>}
 
-      <Card><button className="go" onClick={() => void api.resetBudget().then(load)}>Reset ledger (demo)</button></Card>
+        <div className="actions" style={{ marginTop: 16 }}>
+          <button className="secondary" onClick={() => void api.resetBudget().then(load)}>Reset ledger (demo)</button>
+          <button className="link-btn" onClick={() => { window.location.hash = '#/settings'; }}>Back to Settings</button>
+        </div>
+      </div>
     </div>
   );
 }

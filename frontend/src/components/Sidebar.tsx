@@ -43,7 +43,6 @@ export function Sidebar({ route, onNavigate }: { route: NavRoute; onNavigate: (r
   const setChats = useAppStore((s) => s.setChats);
   const setCurrentChatId = useAppStore((s) => s.setCurrentChatId);
   const profile = useAppStore((s) => s.profile);
-  const budget = useAppStore((s) => s.budget);
   const approvalsPending = useAppStore((s) => s.approvalsPending);
   const [menu, setMenu] = React.useState<{ id: number; name: string; x: number; y: number } | null>(null);
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -52,8 +51,6 @@ export function Sidebar({ route, onNavigate }: { route: NavRoute; onNavigate: (r
   const go = (r: NavRoute) => { onNavigate(r); setDrawer(false); };
   const load = React.useCallback(async () => { try { const d = await api.listChats(); setChats(d.chats); if (currentChatId == null && d.chats.length) setCurrentChatId(d.chats[0]?.id ?? null); } catch { /* ignore */ } }, [currentChatId, setChats, setCurrentChatId]);
   React.useEffect(() => { void load(); }, [load]);
-
-  const ringPct = budget?.hard_stop ? Math.min(1, Math.max(0, budget.spent / budget.hard_stop)) : 0;
 
   return (
     <>
@@ -68,11 +65,6 @@ export function Sidebar({ route, onNavigate }: { route: NavRoute; onNavigate: (r
             <button key={n.id} role="tab" data-tab={n.id} aria-selected={route === n.id} className="nav-item" onClick={() => go(n.id)}>
               <span className="nav-icon" aria-hidden="true">{n.icon}</span><span className="nav-label">{n.label}</span>
               {n.id === 'inbox' && approvalsPending > 0 && <span className="nav-badge">{approvalsPending}</span>}
-              {n.id === 'settings' && budget && (
-                <span className="budget-ring" title={`${budget.spent} of ${budget.hard_stop} spent`} aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className={`ring-fg${budget.readonly ? ' full' : budget.terse ? ' warn' : ''}`} cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - ringPct))} /></svg>
-                </span>
-              )}
             </button>
           ))}
         </nav>

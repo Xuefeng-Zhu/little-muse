@@ -1,8 +1,9 @@
 import React from 'react';
-import { Card, PageHeader, Skeleton, EmptyState } from '../components/ui';
+import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState, Sheet, SheetHeader } from '../components/ui';
 import * as api from '../api';
+import { Md } from '../utils/md';
 
-function groupFiles(files: string[]): { label: string; items: string[] }[] {
+function groupFiles(files: string[]): { key: string; label: string; items: string[] }[] {
   const g: Record<string, string[]> = { USER: [], people: [], places: [], topics: [], daily: [], other: [] };
   for (const f of files) {
     if (f === 'USER.md') (g['USER'] ?? []).push(f);
@@ -13,14 +14,14 @@ function groupFiles(files: string[]): { label: string; items: string[] }[] {
     else (g['other'] ?? []).push(f);
   }
   const order = [
-    ['USER', 'USER'],
+    ['USER', 'Profile'],
     ['people', 'People'],
     ['places', 'Places'],
     ['topics', 'Topics'],
     ['daily', 'Daily'],
     ['other', 'Other'],
   ] as const;
-  return order.map(([k, label]) => ({ label, items: g[k] ?? [] })).filter((s) => s.items.length);
+  return order.map(([k, label]) => ({ key: k, label, items: g[k] ?? [] })).filter((s) => s.items.length);
 }
 
 export function MemoryScreen() {
@@ -35,6 +36,7 @@ export function MemoryScreen() {
   const [wfContent, setWfContent] = React.useState('');
   const [editMode, setEditMode] = React.useState(false);
   const [editText, setEditText] = React.useState('');
+  const [writeOpen, setWriteOpen] = React.useState(false);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -63,13 +65,11 @@ export function MemoryScreen() {
     const p = wfPath.trim(); if (!p) return;
     const r = await api.writeMemory(p, wfContent) as { error?: string };
     if (r.error) { alert(r.error); return; }
-    setWfContent(''); await load();
+    setWfContent(''); setWriteOpen(false); await load();
   };
 
   const saveEdit = async () => {
     if (!selected) return;
-    // Old app required approval for memory_write; writeMemory may propose approval in some flows.
-    // We call write directly (old app did POST /api/memory/write).
     const r = await api.writeMemory(selected, editText) as { error?: string; approval_id?: number };
     if (r.error) { alert(r.error); return; }
     setEditMode(false); setContent(editText); await load();
@@ -77,68 +77,93 @@ export function MemoryScreen() {
 
   const groups = React.useMemo(() => groupFiles(files), [files]);
 
+  const listPane = (
+    <>
+      <div className="pill-input" style={{ marginBottom: 12 }}>
+        <input type="text" placeholder="Search memory…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search memory" onKeyDown={(e) => { if (e.key === 'Enter') void search(); }} />
+      </div>
+      {results.length > 0 && (
+        <ListGroup>
+          {results.map((r, i) => (
+            <div key={i} className="list-row" role="button" tabIndex={0} onClick={() => void openFile(r.path)} onKeyDown={(e) => { if (e.key === 'Enter') void openFile(r.path); }} style={{ cursor: 'pointer' }}>
+              <span className="list-main"><span className="list-title">{r.path}</span><span className="list-sub">{r.snippet}</span></span>
+            </div>
+          ))}
+        </ListGroup>
+      )}
+      {loading && !files.length ? <Skeleton lines={4} /> : groups.length === 0 ? (
+        <ListGroup><div style={{ padding: 4 }}><EmptyState message="No memory files." actionLabel="Remember a fact" onAction={() => setWriteOpen(true)} /></div></ListGroup>
+      ) : groups.map((g) => (
+        <React.Fragment key={g.key}>
+          <SectionLabel right={<span>{g.items.length}</span>}>{g.label}</SectionLabel>
+          <ListGroup>
+            {g.items.map((f) => (
+              <div key={f} className={`list-row${f === selected ? ' active' : ''}`} role="button" tabIndex={0} onClick={() => void openFile(f)} onKeyDown={(e) => { if (e.key === 'Enter') void openFile(f); }} style={{ cursor: 'pointer' }}>
+                <span className="list-main"><span className="list-title">{f}</span></span>
+                <span className="list-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
+              </div>
+            ))}
+          </ListGroup>
+        </React.Fragment>
+      ))}
+    </>
+  );
+
+  const pane = selected ? (
+    <MemoryBody path={selected} content={content} editMode={editMode} editText={editText} onEditChange={setEditText} onEdit={() => { setEditText(content); setEditMode(true); }} onSave={() => void saveEdit()} onCancel={() => setEditMode(false)} />
+  ) : <div className="empty">Select a file to view.</div>;
+
   return (
     <div className="page-scroll">
-      <PageHeader title="Memory" />
-      <div className="mem">
-        <Card>
-          <h3 className="card-title">Files</h3>
-          {loading && !files.length ? <Skeleton lines={4} /> : (
-            <ul className="file-list">
-              {groups.length === 0 && <EmptyState message="No memory files." />}
-              {groups.map((g) => (
-                <React.Fragment key={g.label}>
-                  <li style={{ fontWeight: 600, cursor: 'default' }}>{g.label}</li>
-                  {g.items.map((f) => (
-                    <li key={f} className={f === selected ? 'active' : ''} onClick={() => void openFile(f)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') void openFile(f); }}>
-                      {f}
-                    </li>
-                  ))}
-                </React.Fragment>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card>
-          <div className="row no-top">
-            <input type="text" placeholder="Search memory…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search memory" onKeyDown={(e) => { if (e.key === 'Enter') void search(); }} />
-            <button className="go" onClick={() => void search()}>Search</button>
-          </div>
-          <div className="mem-results">
-            {results.map((r, i) => <div key={i} onClick={() => void openFile(r.path)} style={{ cursor: 'pointer' }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') void openFile(r.path); }}><span>[{r.path}]</span> {r.snippet}</div>)}
-            {q && results.length === 0 && <div className="small">No matches.</div>}
-          </div>
-          {selected && (
-            <div>
-              <div className="row">
-                <span className="small">{selected}</span>
-                <span style={{ flex: 1 }} />
-                {!editMode && <button className="secondary" onClick={() => { setEditText(content); setEditMode(true); }}>Edit</button>}
-                {editMode && <button className="go" onClick={() => void saveEdit()}>Save</button>}
-                {editMode && <button className="secondary" onClick={() => setEditMode(false)}>Cancel</button>}
-              </div>
-              {editMode ? (
-                <textarea rows={8} value={editText} onChange={(e) => setEditText(e.target.value)} aria-label="Edit memory file" />
-              ) : (
-                <pre className="mem-view">{content || 'Select a file to view.'}</pre>
-              )}
-            </div>
-          )}
-        </Card>
+      <PageHeader title="Memory" actionLabel="+" onAction={() => setWriteOpen(true)} menu={[
+        { label: 'Remember a fact', onClick: () => setWriteOpen(true) },
+        { label: 'Write a file', onClick: () => setWriteOpen(true) },
+      ]} />
+      <div className="two-pane">
+        <div className="two-pane-list">{listPane}</div>
+        <div className="two-pane-detail">{pane}</div>
       </div>
 
-      <Card>
-        <h3 className="card-title">Remember a fact</h3>
-        <div className="row"><input type="text" placeholder="e.g. Mia loves bananas" value={fact} onChange={(e) => setFact(e.target.value)} aria-label="Fact to remember" /><button className="go" onClick={() => void saveFact()}>Save</button></div>
-      </Card>
+      <Sheet open={!!selected} onClose={() => setSelected(null)} label="Memory file" wrapClassName="detail-sheet-wrap">
+        {selected && <MemoryBody path={selected} content={content} editMode={editMode} editText={editText} onEditChange={setEditText} onEdit={() => { setEditText(content); setEditMode(true); }} onSave={() => void saveEdit()} onCancel={() => setEditMode(false)} onClose={() => setSelected(null)} />}
+      </Sheet>
 
-      <Card>
-        <h3 className="card-title">Write a memory file</h3>
-        <div className="row"><input type="text" placeholder="topics/note.md" value={wfPath} onChange={(e) => setWfPath(e.target.value)} aria-label="Memory path" /></div>
-        <div className="row"><textarea rows={3} placeholder="Markdown content…" value={wfContent} onChange={(e) => setWfContent(e.target.value)} aria-label="Memory content" /></div>
-        <div className="row"><button className="go" onClick={() => void writeFile()}>Write file</button></div>
-      </Card>
+      <Sheet open={writeOpen} onClose={() => setWriteOpen(false)} label="Write memory">
+        <SheetHeader title="Write memory" onClose={() => setWriteOpen(false)} onSave={() => void writeFile()} />
+        <label className="form-label" htmlFor="mem-fact">Remember a fact</label>
+        <div className="row">
+          <input id="mem-fact" type="text" placeholder="e.g. Mia loves bananas" value={fact} onChange={(e) => setFact(e.target.value)} aria-label="Fact to remember" />
+          <button className="go go-sm" onClick={() => void saveFact()}>Save</button>
+        </div>
+        <label className="form-label" htmlFor="mem-path">File path</label>
+        <input id="mem-path" type="text" placeholder="topics/note.md" value={wfPath} onChange={(e) => setWfPath(e.target.value)} aria-label="Memory path" />
+        <label className="form-label" htmlFor="mem-content">Content</label>
+        <textarea id="mem-content" rows={3} placeholder="Markdown content…" value={wfContent} onChange={(e) => setWfContent(e.target.value)} aria-label="Memory content" />
+      </Sheet>
+    </div>
+  );
+}
+
+function MemoryBody({ path, content, editMode, editText, onEditChange, onEdit, onSave, onCancel, onClose }: {
+  path: string; content: string; editMode: boolean; editText: string;
+  onEditChange: (t: string) => void; onEdit: () => void; onSave: () => void; onCancel: () => void; onClose?: () => void;
+}) {
+  return (
+    <div>
+      {onClose && <SheetHeader title={path} onClose={onClose} />}
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        {!onClose && <span className="small">{path}</span>}
+        <span style={{ flex: 1 }} />
+        {!editMode && <button className="secondary" onClick={onEdit}>Edit</button>}
+        {editMode && <button className="go go-sm" onClick={onSave}>Save</button>}
+        {editMode && <button className="secondary" onClick={onCancel}>Cancel</button>}
+      </div>
+      {editMode ? (
+        <textarea rows={8} value={editText} onChange={(e) => onEditChange(e.target.value)} aria-label="Edit memory file" style={{ marginTop: 8 }} />
+      ) : (
+        <div style={{ marginTop: 8, fontSize: 15, lineHeight: 1.55 }}><Md text={content || 'Select a file to view.'} /></div>
+      )}
+      <p className="small" style={{ marginTop: 8 }}>Edits go through the approval flow.</p>
     </div>
   );
 }

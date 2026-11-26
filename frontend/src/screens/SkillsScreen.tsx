@@ -1,15 +1,21 @@
 import React from 'react';
-import { Card, PageHeader, Skeleton, EmptyState } from '../components/ui';
+import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState, Sheet, SheetHeader } from '../components/ui';
 import * as api from '../api';
+import { useAppStore } from '../store/store';
 
 type SkillMeta = { name: string; description: string; triggers: string[] };
+
+const BUILT_IN = new Set(['memory', 'reminders', 'feed', 'budget', 'artifacts']);
 
 export function SkillsScreen() {
   const [skills, setSkills] = React.useState<SkillMeta[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [editor, setEditor] = React.useState('');
   const [msg, setMsg] = React.useState('');
-  const [selected, setSelected] = React.useState<string | null>(null);
+  const [selected, setSelected] = React.useState<SkillMeta | null>(null);
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [editMode, setEditMode] = React.useState(false);
+  const setCurrentChatId = useAppStore((s) => s.setCurrentChatId);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -19,10 +25,17 @@ export function SkillsScreen() {
 
   React.useEffect(() => { void load(); }, [load]);
 
-  const open = async (name: string) => {
-    setSelected(name);
+  React.useEffect(() => {
+    if (selected) {
+      const found = skills.find((s) => s.name === selected.name);
+      if (found) setSelected(found);
+    }
+  }, [skills, selected?.name]);
+
+  const open = async (s: SkillMeta) => {
+    setSelected(s); setEditMode(false);
     try {
-      const full = await api.getSkill(name);
+      const full = await api.getSkill(s.name);
       const content = full.body ? `---\nname: ${full.name}\ndescription: ${full.description}\ntriggers: [${(full.triggers || []).join(', ')}]\n---\n\n${full.body}` : '';
       setEditor(content);
     } catch { setEditor(''); }
@@ -31,6 +44,7 @@ export function SkillsScreen() {
   const save = async () => {
     const r = await api.saveSkill(editor);
     setMsg(r.error ? String(r.error) : `Saved skill ${r.name}`);
+    setEditMode(false); setCreateOpen(false);
     await load();
   };
 
@@ -42,34 +56,109 @@ export function SkillsScreen() {
     if (res.ok) { setEditor(''); setSelected(null); await load(); }
   };
 
+  const runInChat = async (s: SkillMeta) => {
+    try {
+      const chats = await api.listChats();
+      let id = useAppStore.getState().currentChatId;
+      if (id == null && chats.chats.length) { id = chats.chats[0]?.id ?? null; if (id != null) setCurrentChatId(id); }
+      if (id == null) {
+        const c = await api.createChat('Untitled chat');
+        setCurrentChatId(c.id);
+      }
+    } catch { /* ignore */ }
+    window.location.hash = '#/chat';
+    try { sessionStorage.setItem('lm-discuss', `Run the ${s.name} skill: `); } catch { /* ignore */ }
+    setTimeout(() => {
+      const inp = document.getElementById('chat-input') as HTMLInputElement | null;
+      if (inp) { inp.value = `Run the ${s.name} skill: `; inp.focus(); inp.dispatchEvent(new Event('input', { bubbles: true })); }
+    }, 60);
+  };
+
+  const builtIn = skills.filter((s) => BUILT_IN.has(s.name));
+  const yours = skills.filter((s) => !BUILT_IN.has(s.name));
+
+  const renderGroup = (label: string, items: SkillMeta[]) => (
+    <>
+      <SectionLabel>{label}</SectionLabel>
+      <ListGroup>
+        {items.map((s) => (
+          <div key={s.name} className="list-row" role="button" tabIndex={0} onClick={() => void open(s)} onKeyDown={(e) => { if (e.key === 'Enter') void open(s); }} style={{ cursor: 'pointer' }}>
+            <span className="list-main">
+              <span className="list-title">{s.name}</span>
+              <span className="list-sub">{s.description}</span>
+            </span>
+            {(s.triggers || []).length > 0 && <span className="pill pill-off">{s.triggers[0]}</span>}
+            <span className="list-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
+          </div>
+        ))}
+      </ListGroup>
+    </>
+  );
+
+  const listPane = (
+    loading && !skills.length ? <Skeleton lines={3} /> : !skills.length ? (
+      <ListGroup><div style={{ padding: 4 }}><EmptyState message="No skills yet." actionLabel="New skill" onAction={() => { setEditor('---\nname: my-skill\ndescription: What it does.\ntriggers: [phrase one, phrase two]\n---\n\nPlaybook body…'); setCreateOpen(true); }} /></div></ListGroup>
+    ) : (
+      <>
+        {builtIn.length > 0 && renderGroup('Built-in', builtIn)}
+        {yours.length > 0 && renderGroup('Yours', yours)}
+      </>
+    )
+  );
+
   return (
     <div className="page-scroll">
-      <PageHeader title="Skills" />
-      <Card>
-        <h3 className="card-title">Skills</h3>
-        <div className="small">Reusable playbooks for common tasks</div>
-        <div className="skill-list">
-          {loading && !skills.length ? <Skeleton lines={3} /> : !skills.length ? (
-            <EmptyState message="No skills yet — create one below." />
-          ) : skills.map((s) => (
-            <div key={s.name} className="skill-row">
-              <div style={{ flex: 1 }}>
-                <strong>{s.name}</strong> — {s.description} <span className="pill">{(s.triggers || []).join(', ')}</span>
-              </div>
-              <button className={`secondary${selected === s.name ? ' pill-on' : ''}`} onClick={() => void open(s.name)}>Open</button>
-            </div>
-          ))}
+      <PageHeader title="Skills" subtitle="Reusable playbooks for common tasks" actionLabel="+" onAction={() => { setEditor('---\nname: my-skill\ndescription: What it does.\ntriggers: [phrase one, phrase two]\n---\n\nPlaybook body…'); setCreateOpen(true); }} />
+      <div className="two-pane">
+        <div className="two-pane-list">{listPane}</div>
+        <div className="two-pane-detail">
+          {selected ? (
+            <SkillBody skill={selected} editor={editor} msg={msg} editMode={editMode} onEdit={() => setEditMode(true)} onSave={() => void save()} onDelete={() => void del()} onRun={() => void runInChat(selected)} onEditor={(t) => setEditor(t)} onCancel={() => setEditMode(false)} />
+          ) : <div className="empty">Select a skill to open it.</div>}
         </div>
-      </Card>
-      <Card>
-        <h3 className="card-title">Edit / create a skill</h3>
-        <div className="row"><textarea rows={10} placeholder={"---\nname: my-skill\ndescription: What it does.\ntriggers: [phrase one, phrase two]\n---\n\nPlaybook body…"} value={editor} onChange={(e) => setEditor(e.target.value)} aria-label="Skill editor" /></div>
-        <div className="row">
-          <button className="go" onClick={() => void save()}>Save skill</button>
-          <button className="secondary" onClick={() => void del()}>Delete</button>
-          <span className="small">{msg}</span>
-        </div>
-      </Card>
+      </div>
+
+      <Sheet open={!!selected} onClose={() => setSelected(null)} label="Skill detail" wrapClassName="detail-sheet-wrap">
+        {selected && <SkillBody skill={selected} editor={editor} msg={msg} editMode={editMode} onEdit={() => setEditMode(true)} onSave={() => void save()} onDelete={() => void del()} onRun={() => void runInChat(selected)} onEditor={(t) => setEditor(t)} onCancel={() => setEditMode(false)} onClose={() => setSelected(null)} />}
+      </Sheet>
+
+      <Sheet open={createOpen} onClose={() => setCreateOpen(false)} label="New skill">
+        <SheetHeader title="New skill" onClose={() => setCreateOpen(false)} onSave={() => void save()} />
+        <textarea rows={10} placeholder={"---\nname: my-skill\ndescription: What it does.\ntriggers: [phrase one, phrase two]\n---\n\nPlaybook body…"} value={editor} onChange={(e) => setEditor(e.target.value)} aria-label="Skill editor" />
+        {msg && <div className="small">{msg}</div>}
+      </Sheet>
+    </div>
+  );
+}
+
+function SkillBody({ skill, editor, msg, editMode, onEdit, onSave, onDelete, onRun, onEditor, onCancel, onClose }: {
+  skill: SkillMeta; editor: string; msg: string; editMode: boolean;
+  onEdit: () => void; onSave: () => void; onDelete: () => void; onRun: () => void; onEditor: (t: string) => void; onCancel: () => void; onClose?: () => void;
+}) {
+  return (
+    <div>
+      {onClose && <SheetHeader title={skill.name} onClose={onClose} />}
+      <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>{skill.name}</h2>
+      <p className="small">{skill.description}</p>
+      {(skill.triggers || []).length > 0 && <p className="small">Triggers: {skill.triggers.join(', ')}</p>}
+      {editMode ? (
+        <>
+          <textarea rows={10} value={editor} onChange={(e) => onEditor(e.target.value)} aria-label="Skill editor" style={{ marginTop: 12 }} />
+          <div className="actions">
+            <button className="go go-sm" onClick={onSave}>Save</button>
+            <button className="secondary" onClick={onCancel}>Cancel</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="actions" style={{ marginTop: 12 }}>
+            <button className="go go-sm" onClick={onRun}>Run in chat</button>
+            <button className="secondary" onClick={onEdit}>Edit</button>
+            <button className="secondary" onClick={onDelete}>Delete</button>
+          </div>
+          {msg && <div className="small" style={{ marginTop: 8 }}>{msg}</div>}
+        </>
+      )}
     </div>
   );
 }
