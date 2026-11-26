@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Little Muse — household assistant on a $10 budget</title>
+<style>
+  :root {
+    --paper: #f3ead9; --card: #fffdf8; --ink: #241f1a; --clay: #b4552d;
+    --sage: #4f6b4f; --line: #e0d5bd; --amber: #a86a1f; --red: #9c2b1f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 16px/1.5 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+    padding: 18px 24px 10px; border-bottom: 3px solid var(--clay);
+  }
+  h1 { font-family: Georgia, "Iowan Old Style", serif; font-size: 28px; margin: 0; }
+  h1 .sub { font-size: 14px; font-family: inherit; color: var(--sage); }
+  .tag { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--card); }
+  nav { display: flex; gap: 8px; padding: 12px 24px 0; }
+  nav button {
+    font: inherit; cursor: pointer; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink); padding: 8px 18px;
+    border-radius: 8px 8px 0 0; border-bottom: none;
+  }
+  nav button[aria-selected="true"] { background: var(--clay); color: #fff; border-color: var(--clay); }
+  main { padding: 16px 24px 32px; max-width: 880px; }
+  section.tab { display: none; } section.tab.active { display: block; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 12px;
+  }
+  #chat-log { display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 78%; padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; }
+  .msg.user { align-self: flex-end; background: var(--sage); color: #fff; border-bottom-right-radius: 6px; }
+  .msg.bot { align-self: flex-start; background: #efe6d0; border-bottom-left-radius: 6px; }
+  .receipt { font-size: 12px; color: var(--amber); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  input[type="text"], textarea {
+    font: inherit; padding: 9px 12px; border: 1px solid var(--line);
+    border-radius: 8px; background: #fff; width: 100%;
+  }
+  button.go {
+    font: inherit; cursor: pointer; border: none; background: var(--clay);
+    color: #fff; padding: 9px 20px; border-radius: 8px; white-space: nowrap;
+  }
+  button.go:disabled { opacity: .55; cursor: default; }
+  .mem { display: grid; grid-template-columns: 240px 1fr; gap: 12px; }
+  .mem ul { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+  .mem li { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+  .mem li:hover { background: #efe6d0; }
+  .big { font-family: Georgia, serif; font-size: 30px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  td, th { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  .bar { height: 12px; background: #e8dcc0; border-radius: 6px; overflow: hidden; margin: 8px 0; }
+  .bar > div { height: 100%; background: var(--sage); }
+  .bar > div.warn { background: var(--amber); } .bar > div.full { background: var(--red); }
+  .mode { font-weight: 700; } .mode.terse { color: var(--amber); } .mode.readonly { color: var(--red); }
+  #banner { display: none; background: #f8e6dd; border: 1px solid var(--red); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+  pre { white-space: pre-wrap; margin: 0; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Little Muse <span class="sub">— household help for the fictional Lin family</span></h1>
+  <span class="tag" id="mode-tag">mode: …</span>
+  <span class="tag" id="spend-tag">spent …</span>
+</header>
+<nav role="tablist">
+  <button role="tab" data-tab="chat" aria-selected="true">Chat</button>
+  <button role="tab" data-tab="memory" aria-selected="false">Memory</button>
+  <button role="tab" data-tab="budget" aria-selected="false">Budget</button>
+</nav>
+<main>
+  <div id="banner"></div>
+
+  <section class="tab active" id="tab-chat" role="tabpanel">
+    <div id="chat-log" class="card">
+      <div class="msg bot">Hi, I am Little Muse. I run on a $10 budget — every answer shows its cost receipt below it. Try asking about Mia, or type &quot;remember I like oat milk&quot;.</div>
+    </div>
+    <div class="row">
+      <input type="text" id="chat-input" placeholder="Ask about the household…" aria-label="Chat message">
+      <button class="go" id="chat-send">Send</button>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-memory" role="tabpanel">
+    <div class="mem">
+      <div class="card">
+        <strong>Files</strong>
+        <ul id="file-list" style="margin-top:8px"></ul>
+      </div>
+      <div class="card">
+        <div class="row" style="margin-top:0">
+          <input type="text" id="mem-q" placeholder="Search memory…" aria-label="Search memory">
+          <button class="go" id="mem-search">Search</button>
+        </div>
+        <div id="mem-results" style="margin-top:10px"></div>
+        <pre id="mem-view"></pre>
+      </div>
+    </div>
+    <div class="card">
+      <strong>Remember a fact</strong>
+      <div class="row"><input type="text" id="fact-input" placeholder="e.g. Mia loves bananas"><button class="go" id="fact-save">Save</button></div>
+    </div>
+    <div class="card">
+      <strong>Write a memory file</strong>
+      <div class="row"><input type="text" id="wf-path" placeholder="topics/note.md"></div>
+      <div class="row"><textarea id="wf-content" rows="3" placeholder="Markdown content…"></textarea></div>
+      <div class="row"><button class="go" id="wf-save">Write file</button></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-budget" role="tabpanel">
+    <div class="card">
+      <div class="big" id="b-spent">…</div>
+      <div id="b-remain"></div>
+      <div class="bar"><div id="b-bar" style="width:0%"></div></div>
+      <div id="b-detail"></div>
+    </div>
+    <div class="card"><strong>Per-feature spend</strong><div id="b-features"></div></div>
+    <div class="card"><strong>Per-bucket spend</strong><div id="b-buckets"></div></div>
+    <div class="card"><strong>Recent calls</strong><div id="b-recent"></div></div>
+    <div class="card">
+      <button class="go" id="b-reset">Reset ledger (demo)</button>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const fmt = (n) => "$" + Number(n).toFixed(4);
+function showTab(name) {
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
+  if (name === "budget") loadBudget();
+  if (name === "memory") loadFiles();
+}
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+async function refreshHeader() {
+  const b = await (await fetch("/api/budget")).json();
+  $("#mode-tag").textContent = "mode: " + b.mode;
+  $("#mode-tag").className = "tag mode " + (b.mode === "readonly" ? "readonly" : b.mode === "terse" ? "terse" : "");
+  $("#spend-tag").textContent = "spent " + fmt(b.spent) + " of " + fmt(b.hard_stop);
+  const banner = $("#banner");
+  if (b.readonly) {
+    banner.style.display = "block";
+    banner.textContent = "Read-only mode: the budget cap is reached, so model calls are paused. Memory and the budget page still work. Chat will show the friendly refusal message.";
+  } else banner.style.display = "none";
+  return b;
+}
+function addMsg(text, who, receipt) {
+  const log = $("#chat-log");
+  const div = document.createElement("div");
+  div.className = "msg " + who;
+  div.textContent = text;
+  if (receipt) {
+    const r = document.createElement("div");
+    r.className = "receipt";
+    r.textContent = receipt;
+    div.appendChild(r);
+  }
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+async function sendChat() {
+  const input = $("#chat-input"), btn = $("#chat-send");
+  const message = input.value.trim();
+  if (!message || btn.disabled) return;
+  input.value = ""; btn.disabled = true; btn.textContent = "…";
+  addMsg(message, "user");
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({message})
+    });
+    const data = await res.json();
+    if (data.error) { addMsg("Error: " + data.error, "bot"); }
+    else {
+      const u = data.usage || {};
+      const pct = data.cache_hit_pct != null ? data.cache_hit_pct : 0;
+      const receipt = fmt(data.cost_usd) + " · " + pct.toFixed(0) + "% cached · "
+        + (u.input_tokens != null ? (u.input_tokens + " in / " + u.output_tokens + " out") : "refused") + " · mode " + data.mode;
+      addMsg(data.content, "bot", receipt);
+    }
+  } catch (e) { addMsg("Network error: " + e, "bot"); }
+  btn.disabled = false; btn.textContent = "Send";
+  refreshHeader();
+}
+$("#chat-send").addEventListener("click", sendChat);
+$("#chat-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
+
+async function loadFiles() {
+  const data = await (await fetch("/api/memory/files")).json();
+  const ul = $("#file-list"); ul.innerHTML = "";
+  data.files.forEach(f => {
+    const li = document.createElement("li");
+    li.textContent = f;
+    li.addEventListener("click", async () => {
+      const d = await (await fetch("/api/memory/file?path=" + encodeURIComponent(f))).json();
+      $("#mem-view").textContent = d.content || d.error || "";
+    });
+    ul.appendChild(li);
+  });
+}
+$("#mem-search").addEventListener("click", async () => {
+  const q = $("#mem-q").value.trim(); if (!q) return;
+  const data = await (await fetch("/api/memory/search?q=" + encodeURIComponent(q))).json();
+  const box = $("#mem-results"); box.innerHTML = "";
+  (data.results || []).forEach(r => {
+    const div = document.createElement("div");
+    div.textContent = "[" + r.path + "] " + r.snippet;
+    box.appendChild(div);
+  });
+  if (!data.results || !data.results.length) box.textContent = "No matches.";
+});
+$("#fact-save").addEventListener("click", async () => {
+  const fact = $("#fact-input").value.trim(); if (!fact) return;
+  await fetch("/api/memory/remember", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({fact})});
+  $("#fact-input").value = ""; loadFiles();
+});
+$("#wf-save").addEventListener("click", async () => {
+  const path = $("#wf-path").value.trim(), content = $("#wf-content").value;
+  if (!path) return;
+  await fetch("/api/memory/write", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({path, content})});
+  $("#wf-content").value = ""; loadFiles();
+});
+function table(rows, headers) {
+  if (!rows.length) return "<div>No calls yet.</div>";
+  let h = "<table><thead><tr>" + headers.map(x => "<th>" + x + "</th>").join("") + "</tr></thead><tbody>";
+  rows.forEach(r => { h += "<tr>" + r.map(c => "<td>" + c + "</td>").join("") + "</tr>"; });
+  return h + "</tbody></table>";
+}
+async function loadBudget() {
+  const b = await refreshHeader();
+  $("#b-spent").textContent = fmt(b.spent) + " spent";
+  $("#b-remain").textContent = fmt(b.remaining) + " left to the " + fmt(b.hard_stop) + " hard stop (" + fmt(b.abs_cap) + " product cap)";
+  const pct = Math.min(100, 100 * b.spent / b.hard_stop);
+  const bar = $("#b-bar");
+  bar.style.width = pct + "%";
+  bar.className = b.readonly ? "full" : b.terse ? "warn" : "";
+  $("#b-detail").innerHTML =
+    "<div>Mode: <span class='mode " + b.mode + "'>" + b.mode + "</span>"
+    + " · Cache hit: " + b.cache_hit_pct.toFixed(1) + "%"
+    + " · Today: " + fmt(b.today_spent) + " / " + fmt(b.daily_cap)
+    + " · Per-turn cap: " + fmt(b.per_turn_cap)
+    + " · Calls: " + b.calls
+    + (b.projected_days != null ? " · Projected runway: " + Math.round(b.projected_days) + " days" : "")
+    + " · Provider: " + b.provider + " (" + b.model + ")</div>";
+  $("#b-features").innerHTML = table(
+    Object.entries(b.per_feature).map(([k, v]) => [k, fmt(v.spent), v.calls]),
+    ["Feature", "Spent", "Calls"]);
+  $("#b-buckets").innerHTML = table(
+    Object.entries(b.per_bucket).map(([k, v]) => [k, fmt(v.spent), v.calls]),
+    ["Bucket", "Spent", "Calls"]);
+  const ledger = await (await fetch("/api/ledger?limit=15")).json();
+  $("#b-recent").innerHTML = table(
+    (ledger.calls || []).map(c => [c.ts_iso.slice(0, 19).replace("T", " "), c.feature, fmt(c.cost_usd), c.status]),
+    ["Time (UTC)", "Feature", "Cost", "Status"]);
+}
+$("#b-reset").addEventListener("click", async () => {
+  await fetch("/api/budget/reset", {method: "POST"});
+  loadBudget();
+});
+refreshHeader();
+</script>
+</body>
+</html>
