@@ -11,11 +11,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from littlemuse.app import create_app
 from littlemuse.approvals import ApprovalStore
+from littlemuse.artifacts import ArtifactStore
 from littlemuse.chats import ChatStore
 from littlemuse.config import Settings
+from littlemuse.connectors import FakeBoxFiles, FakePineconeIndex
 from littlemuse.ember_client import EmberClient, Ledger, MockEmber
+from littlemuse.file_library import FileLibrary
 from littlemuse.memory import MemoryStore, ensure_seed
 from littlemuse.scheduler import SchedulerStore
+from littlemuse.skills import SkillStore
 from littlemuse.timeline import TimelineStore
 
 
@@ -75,6 +79,35 @@ def approval_store(settings) -> ApprovalStore:
 @pytest.fixture
 def timeline_store(settings) -> TimelineStore:
     return TimelineStore(settings.db_path, settings.data_dir, settings.memory_dir)
+
+
+@pytest.fixture
+def skills(settings) -> SkillStore:
+    s = SkillStore(settings.skills_dir)
+    s.ensure_seed()
+    return s
+
+
+@pytest.fixture
+def file_library(settings) -> FileLibrary:
+    lib = FileLibrary(settings.db_path)
+    lib.ensure()
+    return lib
+
+
+@pytest.fixture
+def artifacts(settings) -> ArtifactStore:
+    return ArtifactStore(settings.db_path, settings.artifacts_dir)
+
+
+@pytest.fixture
+def fake_pinecone() -> FakePineconeIndex:
+    return FakePineconeIndex()
+
+
+@pytest.fixture
+def fake_box() -> FakeBoxFiles:
+    return FakeBoxFiles({"handbook.txt": b"Pickup is at 5pm weekdays."})
 
 
 @pytest.fixture

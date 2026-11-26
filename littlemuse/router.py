@@ -29,7 +29,10 @@ ROUTER_SCHEMA = {
     "additionalProperties": False,
 }
 
-INTENTS = {"chat", "smalltalk", "remember", "memory_query", "reminder", "help"}
+INTENTS = {
+    "chat", "smalltalk", "remember", "memory_query", "reminder", "help",
+    "skill", "delegate", "artifact", "file_query",
+}
 _GREETING = re.compile(
     r"^(hi|hello|hey|yo|good (morning|afternoon|evening))\b", re.I
 )
@@ -47,8 +50,11 @@ def _fallback(text: str) -> dict:
     return {"intent": "chat", "needs_tools": False, "effort": "low"}
 
 
-def route(text: str, client) -> dict:
-    """Classify a user turn. Zero-cost shortcuts skip the model entirely."""
+def route(text: str, client, skills=None) -> dict:
+    """Classify a user turn. Zero-cost shortcuts skip the model entirely.
+
+    When a skills store is given and a skill's trigger matches the message,
+    the router picks that skill directly (zero-cost, no model call)."""
     t = (text or "").strip()
     low = t.lower()
     if not t or (len(low) < 24 and _GREETING.match(low)):
@@ -57,6 +63,25 @@ def route(text: str, client) -> dict:
         return {"intent": "remember", "needs_tools": True, "effort": "minimal", "shortcut": True}
     if low in ("help", "help me") or low.startswith("help me "):
         return {"intent": "help", "needs_tools": False, "effort": "minimal", "shortcut": True}
+    if skills is not None:
+        try:
+            picked = skills.pick(t)
+        except Exception:
+            picked = None
+        if picked is not None:
+            return {
+                "intent": "skill",
+                "needs_tools": True,
+                "effort": "minimal",
+                "shortcut": True,
+                "skill": picked["name"],
+            }
+    if "delegate" in low or "in parallel" in low:
+        return {"intent": "delegate", "needs_tools": True, "effort": "low", "shortcut": True}
+    if "make artifact" in low:
+        return {"intent": "artifact", "needs_tools": True, "effort": "low", "shortcut": True}
+    if "search my files" in low:
+        return {"intent": "file_query", "needs_tools": True, "effort": "low", "shortcut": True}
 
     res = client.chat(
         "router",
