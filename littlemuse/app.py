@@ -342,10 +342,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         web_index = WEB_DIR / "index.html"
         if web_index.is_file():
             return FileResponse(str(web_index), media_type="text/html")
-        index = STATIC_DIR / "index.html"
-        if index.is_file():
-            return FileResponse(str(index), media_type="text/html")
-        return HTMLResponse("<html><body><h1>Little Muse</h1></body></html>")
+        return HTMLResponse("<html><body><p>Little Muse frontend missing – run frontend npm run build.</p></body></html>", status_code=503)
 
     @app.get("/assets/{path:path}")
     def web_asset(path: str):
@@ -361,18 +358,6 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             ".svg": "image/svg+xml", ".woff2": "font/woff2", ".map": "application/json",
         }.get(candidate.suffix, "application/octet-stream")
         return FileResponse(str(candidate), media_type=media)
-
-    @app.get("/static/app.css")
-    def app_css():
-        return FileResponse(str(STATIC_DIR / "app.css"), media_type="text/css")
-
-    @app.get("/static/app.js")
-    def app_js():
-        return FileResponse(str(STATIC_DIR / "app.js"), media_type="text/javascript")
-
-    @app.get("/static/avatar.js")
-    def avatar_js():
-        return FileResponse(str(STATIC_DIR / "avatar.js"), media_type="text/javascript")
 
     @app.get("/static/avatar-96.png")
     def avatar_96():

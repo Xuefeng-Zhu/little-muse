@@ -12,10 +12,13 @@ def _client(tmp_path, settings, client, store):
     return TestClient(create_app(settings=settings, client=client, store=store))
 
 
-def test_root_falls_back_without_web(app_client):
+def test_root_missing_web_returns_friendly_error(app_client, tmp_path, monkeypatch):
+    empty = tmp_path / "empty-web"
+    empty.mkdir()
+    monkeypatch.setattr(app_module, "WEB_DIR", empty)
     r = app_client.get("/")
-    assert r.status_code == 200
-    assert "Little Muse" in r.text
+    assert r.status_code == 503
+    assert "frontend missing" in r.text
 
 
 def test_root_serves_react_index_when_web_exists(app_client, tmp_path, monkeypatch):
