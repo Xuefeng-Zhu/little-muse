@@ -25,6 +25,9 @@ class Settings:
     data_dir: Path = Path("data")
     db_path: Path = Path("data/littlemuse.db")
     memory_dir: Path = Path("data/memory")
+    skills_dir: Path = Path("data/skills")
+    files_dir: Path = Path("data/files")
+    artifacts_dir: Path = Path("data/artifacts")
     provider: str = "mock"  # "real" | "mock"
     base_url: str = BASE_URL
     model: str = MODEL
@@ -76,6 +79,9 @@ class Settings:
             data_dir=data_dir,
             db_path=Path(s("LITTLEMUSE_DB", str(data_dir / "littlemuse.db"))),
             memory_dir=Path(s("LITTLEMUSE_MEMORY_DIR", str(data_dir / "memory"))),
+            skills_dir=Path(s("LITTLEMUSE_SKILLS_DIR", str(data_dir / "skills"))),
+            files_dir=Path(s("LITTLEMUSE_FILES_DIR", str(data_dir / "files"))),
+            artifacts_dir=Path(s("LITTLEMUSE_ARTIFACTS_DIR", str(data_dir / "artifacts"))),
             provider=provider,
             base_url=s("LITTLEMUSE_BASE_URL", BASE_URL),
             model=s("LITTLEMUSE_MODEL", MODEL),

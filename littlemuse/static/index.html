@@ -89,7 +89,11 @@
   <button role="tab" data-tab="reminders" aria-selected="false">Reminders</button>
   <button role="tab" data-tab="inbox" aria-selected="false">Inbox</button>
   <button role="tab" data-tab="memory" aria-selected="false">Memory</button>
+  <button role="tab" data-tab="skills" aria-selected="false">Skills</button>
+  <button role="tab" data-tab="artifacts" aria-selected="false">Artifacts</button>
+  <button role="tab" data-tab="files" aria-selected="false">Files</button>
   <button role="tab" data-tab="budget" aria-selected="false">Budget</button>
+  <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
 </nav>
 <main>
   <div id="banner"></div>
@@ -112,7 +116,11 @@
         <div class="row">
           <input type="text" id="chat-input" placeholder="Ask about the household…" aria-label="Chat message">
           <button class="go" id="chat-send">Send</button>
+          <button class="secondary" id="chat-image-btn" title="Attach an image (auto-downscaled)">📎 Image</button>
+          <button class="secondary" id="chat-mic" title="Voice dictation (browser speech — free)">🎤 Mic</button>
+          <input type="file" id="chat-image" accept="image/*" hidden>
         </div>
+        <div class="small" id="chat-image-note"></div>
       </div>
     </div>
   </section>
@@ -233,6 +241,68 @@
       <button class="go" id="b-reset">Reset ledger (demo)</button>
     </div>
   </section>
+
+  <section class="tab" id="tab-skills" role="tabpanel">
+    <div class="card">
+      <strong>Skills (Markdown playbooks)</strong>
+      <div class="small">Built-ins ship with the app; the router picks one by its triggers. Edit or create your own — front matter needs name, description, triggers.</div>
+      <div id="skill-list" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>Edit / create a skill</strong>
+      <div class="row"><textarea id="skill-editor" rows="10" placeholder="---&#10;name: my-skill&#10;description: What it does.&#10;triggers: [phrase one, phrase two]&#10;---&#10;&#10;Playbook body…"></textarea></div>
+      <div class="row">
+        <button class="go" id="skill-save">Save skill</button>
+        <button class="secondary" id="skill-delete">Delete</button>
+        <span class="small" id="skill-msg"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-artifacts" role="tabpanel">
+    <div class="card">
+      <strong>New artifact</strong>
+      <div class="small">The model writes a JSON outline; local code renders the file (DOCX / PDF / XLSX / PPTX / HTML Page).</div>
+      <div class="row"><input type="text" id="art-title" placeholder="Title"></div>
+      <div class="row"><select id="art-kind">
+        <option value="pdf">PDF</option><option value="docx">DOCX</option>
+        <option value="xlsx">XLSX</option><option value="pptx">PPTX</option>
+        <option value="html">HTML Page (private)</option>
+      </select></div>
+      <div class="row"><textarea id="art-prompt" rows="3" placeholder="What should the document say?"></textarea></div>
+      <div class="row"><button class="go" id="art-create">Create artifact</button></div>
+    </div>
+    <div class="card">
+      <strong>Artifacts</strong>
+      <div id="art-list" style="margin-top:10px"></div>
+      <div id="art-preview" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-files" role="tabpanel">
+    <div class="card">
+      <strong>Ask my files</strong>
+      <div class="small">Upload PDF / DOCX / TXT / MD. Answers cite file + chunk (local BM25).</div>
+      <div class="row"><input type="file" id="file-upload" accept=".pdf,.docx,.txt,.md">
+      <button class="go" id="file-upload-btn">Upload</button></div>
+      <div class="small" id="file-msg"></div>
+      <div id="file-list" style="margin-top:10px"></div>
+      <div class="row"><input type="text" id="file-q" placeholder="Search my files…"><button class="go" id="file-search-btn">Search</button></div>
+      <div id="file-results" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-settings" role="tabpanel">
+    <div class="card">
+      <strong>Connectors</strong>
+      <div class="small">All optional and off by default. Key presence is shown as yes/no — key values are never displayed.</div>
+      <div id="conn-list" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>Voice</strong>
+      <div class="small">Dictation uses your browser's free Web Speech API (🎤 in Chat). The optional Vocal Bridge adapter (VOCAL_BRIDGE_API_KEY) is off unless configured.</div>
+    </div>
+  </section>
 </main>
 <script>
 const $ = (s) => document.querySelector(s);
@@ -254,6 +324,10 @@ function showTab(name) {
   if (name === "timeline") loadTimeline();
   if (name === "reminders") loadReminders();
   if (name === "inbox") loadInbox();
+  if (name === "skills") loadSkills();
+  if (name === "artifacts") loadArtifacts();
+  if (name === "files") loadFilesTab();
+  if (name === "settings") loadSettingsTab();
 }
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -331,20 +405,56 @@ function addMsg(text, who, receipt) {
   log.scrollTop = log.scrollHeight;
   return div;
 }
+let pendingImage = null;
+$("#chat-image-btn").addEventListener("click", () => $("#chat-image").click());
+$("#chat-image").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingImage = reader.result;
+    $("#chat-image-note").textContent = "Attached: " + f.name + " (will be downscaled before sending).";
+  };
+  reader.readAsDataURL(f);
+});
+/* Voice dictation: browser Web Speech API (free, no server cost). */
+let recognition = null;
+$("#chat-mic").addEventListener("click", () => {
+  const btn = $("#chat-mic");
+  if (recognition) { recognition.stop(); recognition = null; btn.textContent = "🎤 Mic"; return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert("Voice dictation is not supported in this browser — type instead."); return; }
+  recognition = new SR();
+  recognition.lang = "en-US";
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.onresult = (event) => {
+    $("#chat-input").value = event.results[0][0].transcript;
+  };
+  recognition.onend = () => { recognition = null; btn.textContent = "🎤 Mic"; };
+  btn.textContent = "🛑…";
+  recognition.start();
+});
 async function sendChat() {
   const input = $("#chat-input"), btn = $("#chat-send");
   const message = input.value.trim();
-  if (!message || btn.disabled) return;
+  if ((!message && !pendingImage) || btn.disabled) return;
   if (currentChat == null) { await loadChats(); }
   if (currentChat == null) { addMsg("Create a chat first.", "bot"); return; }
   input.value = ""; btn.disabled = true; btn.textContent = "…";
-  addMsg(message, "user");
+  addMsg(message + (pendingImage ? " + image" : ""), "user");
+  const workersDiv = document.createElement("div");
+  workersDiv.className = "small";
+  $("#chat-log").appendChild(workersDiv);
   const botDiv = addMsg("", "bot");
   let streamText = "";
+  const image = pendingImage;
+  pendingImage = null;
+  $("#chat-image-note").textContent = "";
   try {
     const res = await fetch(`/api/chats/${currentChat}/stream`, {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({message})
+      body: JSON.stringify({message, image})
     });
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -359,6 +469,11 @@ async function sendChat() {
         if (!line.startsWith("data:")) continue;
         const evt = JSON.parse(line.slice(5));
         if (evt.type === "delta") { streamText += evt.text; botDiv.firstChild.textContent = streamText || "..."; }
+        if (evt.type === "worker") {
+          const line2 = document.createElement("div");
+          line2.textContent = "⛏ worker " + evt.index + ": " + evt.status + (evt.task ? " — " + evt.task : "");
+          workersDiv.appendChild(line2);
+        }
         if (evt.type === "error") { streamText = evt.message; botDiv.firstChild.textContent = evt.message; }
         if (evt.type === "done" && evt.result) {
           const d = evt.result; const u = d.usage || {};
@@ -578,6 +693,128 @@ $("#b-reset").addEventListener("click", async () => {
   await post("/api/budget/reset");
   loadBudget();
 });
+
+/* ---- skills (M3) ---- */
+async function loadSkills() {
+  const d = await api("/api/skills");
+  const box = $("#skill-list"); box.innerHTML = "";
+  (d.skills || []).forEach(s => {
+    const div = document.createElement("div");
+    div.innerHTML = "<strong>" + esc(s.name) + "</strong> — " + esc(s.description)
+      + " <span class='pill'>" + esc((s.triggers || []).join(", ")) + "</span>";
+    const open = document.createElement("button");
+    open.className = "secondary"; open.textContent = "Open";
+    open.addEventListener("click", async () => {
+      const full = await api("/api/skills/" + encodeURIComponent(s.name));
+      $("#skill-editor").value = full.body ? "---\nname: " + full.name + "\ndescription: " + full.description + "\ntriggers: [" + (full.triggers || []).join(", ") + "]\n---\n\n" + full.body : "";
+    });
+    div.appendChild(open);
+    box.appendChild(div);
+  });
+}
+$("#skill-save").addEventListener("click", async () => {
+  const content = $("#skill-editor").value;
+  const r = await post("/api/skills", {content});
+  $("#skill-msg").textContent = r.error ? r.error : "Saved skill " + r.name;
+  loadSkills();
+});
+$("#skill-delete").addEventListener("click", async () => {
+  const m = $("#skill-editor").value.match(/name:\s*([a-z0-9\-]+)/);
+  if (!m) { $("#skill-msg").textContent = "Name the skill in front matter first."; return; }
+  const r = await fetch("/api/skills/" + encodeURIComponent(m[1]), {method: "DELETE"});
+  $("#skill-msg").textContent = r.ok ? "Deleted" : "Not found";
+  loadSkills();
+});
+
+/* ---- artifacts (M3) ---- */
+async function loadArtifacts() {
+  const d = await api("/api/artifacts");
+  const box = $("#art-list"); box.innerHTML = "";
+  (d.artifacts || []).forEach(a => {
+    const div = document.createElement("div");
+    div.innerHTML = "<strong>#" + a.id + " " + esc(a.title) + "</strong> (" + esc(a.kind) + ")"
+      + (a.public ? " <span class='pill'>public</span>" : " <span class='pill'>private</span>");
+    const pv = document.createElement("button");
+    pv.className = "secondary"; pv.textContent = "Preview";
+    pv.addEventListener("click", async () => {
+      const p = $("#art-preview");
+      if (a.kind === "html" || a.kind === "pdf") {
+        p.innerHTML = "<iframe src='/api/artifacts/" + a.id + "/preview' style='width:100%;height:480px;border:1px solid var(--line)'></iframe>";
+      } else {
+        const j = await api("/api/artifacts/" + a.id + "/preview");
+        p.textContent = JSON.stringify(j.outline, null, 2);
+      }
+    });
+    const dl = document.createElement("a");
+    dl.className = "go"; dl.textContent = "Download";
+    dl.href = "/api/artifacts/" + a.id + "/download"; dl.download = "";
+    const sh = document.createElement("button");
+    sh.className = "secondary"; sh.textContent = a.public ? "Make private" : "Share publicly…";
+    sh.addEventListener("click", async () => {
+      const r = await post("/api/artifacts/" + a.id + "/share", {public: !a.public});
+      alert(r.shared ? "Shared" : "Sharing needs an approval card (see Inbox tab).");
+      loadArtifacts();
+    });
+    const actions = document.createElement("div"); actions.className = "actions";
+    actions.append(pv, dl, sh); div.appendChild(actions);
+    box.appendChild(div);
+  });
+  if (!(d.artifacts || []).length) box.textContent = "No artifacts yet — create one above, or say 'make artifact …' in chat.";
+}
+$("#art-create").addEventListener("click", async () => {
+  const r = await post("/api/artifacts", {
+    title: $("#art-title").value.trim(), kind: $("#art-kind").value,
+    prompt: $("#art-prompt").value.trim(),
+  });
+  if (r.error) alert(r.error); else loadArtifacts();
+});
+
+/* ---- files (M3) ---- */
+async function loadFilesTab() {
+  const d = await api("/api/files");
+  const box = $("#file-list"); box.innerHTML = "";
+  (d.files || []).forEach(f => {
+    const div = document.createElement("div");
+    div.textContent = f.name + " · " + f.chunks + " chunk(s) · " + f.size + " bytes";
+    box.appendChild(div);
+  });
+  if (!(d.files || []).length) box.textContent = "No files uploaded yet.";
+}
+$("#file-upload-btn").addEventListener("click", async () => {
+  const f = $("#file-upload").files[0];
+  if (!f) return;
+  const form = new FormData();
+  form.append("file", f);
+  const res = await fetch("/api/files", {method: "POST", body: form});
+  const j = await res.json();
+  $("#file-msg").textContent = j.error ? j.error : "Uploaded " + j.name + " (" + j.chunks + " chunks)";
+  loadFilesTab();
+});
+$("#file-search-btn").addEventListener("click", async () => {
+  const q = $("#file-q").value.trim(); if (!q) return;
+  const d = await api("/api/files/search?q=" + encodeURIComponent(q));
+  const box = $("#file-results"); box.innerHTML = "";
+  (d.results || []).forEach(r => {
+    const div = document.createElement("div");
+    div.innerHTML = "<strong>[" + esc(r.citation) + "]</strong> " + esc(r.snippet);
+    box.appendChild(div);
+  });
+  if (!(d.results || []).length) box.textContent = "No matches.";
+});
+
+/* ---- settings / connectors (M3) ---- */
+async function loadSettingsTab() {
+  const d = await api("/api/connectors");
+  const box = $("#conn-list"); box.innerHTML = "";
+  (d.connectors || []).forEach(c => {
+    const div = document.createElement("div");
+    div.innerHTML = "<strong>" + esc(c.name) + "</strong> · "
+      + (c.enabled ? "<span class='pill'>on</span>" : "<span class='pill'>off</span>")
+      + " · key from " + esc(c.key_env) + ": " + (c.key_present ? "yes" : "no");
+    box.appendChild(div);
+  });
+}
+
 refreshHeader();
 loadChats();
 </script>

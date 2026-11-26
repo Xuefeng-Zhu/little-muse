@@ -16,9 +16,13 @@ AGENT_SYSTEM = (
     STABLE_PREFIX
     + "\nYou may call reminder_create, task_create, automation_create, "
     "reminder_list, reminder_cancel, email_draft, memory_search, memory_write, "
-    "or remember_fact. Call a tool before answering questions about the "
-    "household. Confirm saves in one short sentence. Email drafts are never "
-    "sent directly; they become approval cards."
+    "remember_fact, skill_list, skill_load, delegate, artifact_create, or "
+    "file_search. Call a tool before answering questions about the "
+    "household. Use delegate for independent parallel sub-tasks (at most 3). "
+    "Use file_search for uploaded files and keep citations. Confirm saves in "
+    "one short sentence. Email drafts are never sent directly; they become "
+    "approval cards. Artifacts are generated from outlines; HTML Pages are "
+    "private until shared via approval."
 )
 
 TOOLS = [
@@ -173,10 +177,73 @@ TOOLS = [
         },
         "strict": True,
     },
+    {
+        "type": "function",
+        "name": "skill_list",
+        "description": "List Markdown playbook skills with names, descriptions, and triggers.",
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "skill_load",
+        "description": "Load a skill playbook by name and follow its instructions.",
+        "parameters": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "delegate",
+        "description": "Fan out up to 3 independent sub-tasks as parallel Ember workers (effort low, each with a small cap) and merge their results.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "tasks": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["tasks"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "artifact_create",
+        "description": "Create an artifact (docx/pdf/xlsx/pptx/html Page) from a prompt; the model writes the outline and local code renders the file.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["docx", "pdf", "xlsx", "pptx", "html"]},
+                "title": {"type": "string"},
+                "prompt": {"type": "string"},
+            },
+            "required": ["kind", "title", "prompt"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "file_search",
+        "description": "Search uploaded files (PDF/DOCX/TXT/MD) with local BM25; results include file + chunk citations.",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
 ]
 
 
-def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None) -> str:
+def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None,
+                 client=None, skills=None, file_library=None, artifacts=None,
+                 on_progress=None, bucket: str | None = None) -> str:
     """Run one tool. Never raises; returns output text."""
     args = args or {}
     try:
@@ -258,6 +325,63 @@ def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None
         if name == "remember_fact":
             rel = store.remember(str(args.get("fact", "")))
             return f"Saved fact to {rel}."
+        if name == "skill_list":
+            if skills is None:
+                return "Error listing skills: skills are not available."
+            items = skills.list_skills()
+            if not items:
+                return "No skills yet."
+            return "\n".join(
+                f"- {s['name']}: {s['description']} [triggers: "
+                f"{', '.join(s.get('triggers') or [])}]" for s in items
+            )
+        if name == "skill_load":
+            if skills is None:
+                return "Error loading skill: skills are not available."
+            skill = skills.get(str(args.get("name", "")).strip())
+            if skill is None:
+                return f"No skill named {args.get('name', '')!r}."
+            return (
+                f"Loaded playbook {skill['name']!r} "
+                f"({skill['description']}):\n{skill['body']}"
+            )
+        if name == "delegate":
+            if client is None:
+                return "Error delegating: model client is not available."
+            from .workers import run_workers
+
+            outcome = run_workers(
+                client, list(args.get("tasks") or []),
+                on_progress=on_progress, bucket=bucket,
+            )
+            return outcome["text"]
+        if name == "artifact_create":
+            if client is None or artifacts is None:
+                return "Error creating artifact: artifact tools are not available."
+            from .artifacts import generate_outline
+
+            outline = generate_outline(
+                client, str(args.get("prompt") or ""), bucket=bucket
+            )
+            item = artifacts.create(
+                str(args.get("title") or outline.get("title") or ""),
+                str(args.get("kind") or "pdf"),
+                outline,
+            )
+            return (
+                f"Created artifact #{item['id']}: {item['title']!r} "
+                f"({item['kind']}, {'public' if item['public'] else 'private'}). "
+                "Rendered from an Ember outline locally."
+            )
+        if name == "file_search":
+            if file_library is None:
+                return "Error searching files: the file library is not available."
+            hits = file_library.search(str(args.get("query", "")), top_k=4)
+            if not hits:
+                return "No matching file chunks found."
+            return "\n".join(
+                f"[{h['citation']}] {h['snippet']}" for h in hits
+            )
         return f"Unknown tool: {name}"
     except Exception as exc:  # tool errors are reported to the model, not fatal
         return f"Error running {name}: {exc}"
@@ -284,14 +408,30 @@ def _effort_for(message: str, decision: dict | None) -> str:
     return effort
 
 
-def _base_messages(store, message: str, history: list | None) -> list:
+def _base_messages(store, message: str, history: list | None, *,
+                   skills=None, decision: dict | None = None,
+                   image_data_uri: str | None = None) -> list:
     messages = [{"role": "system", "content": AGENT_SYSTEM}]
     context = _snippets(store, message)
+    picked = (decision or {}).get("skill") if decision else None
+    if picked and skills is not None:
+        skill = skills.get(str(picked))
+        if skill is not None:
+            messages.append({
+                "role": "system",
+                "content": f"Skill playbook {skill['name']!r} "
+                           f"(follow it for this turn):\n{skill['body']}",
+            })
     if context:
         messages.append({"role": "system", "content": context})
     for item in history or []:
         messages.append({"role": item["role"], "content": item["content"]})
-    messages.append({"role": "user", "content": message})
+    if image_data_uri:
+        from .images import image_message
+
+        messages.append(image_message(image_data_uri, message))
+    else:
+        messages.append({"role": "user", "content": message})
     return messages
 
 
@@ -312,10 +452,13 @@ def _fold_result(content: str, cost: float, usage: dict, tools_used: list,
 
 def run_turn(message: str, client, store, *, decision: dict | None = None,
              max_steps: int = MAX_TOOL_STEPS, history: list | None = None,
-             scheduler=None, approvals=None, bucket: str | None = None) -> dict:
+             scheduler=None, approvals=None, bucket: str | None = None,
+             skills=None, file_library=None, artifacts=None,
+             image_data_uri: str | None = None) -> dict:
     """Run one chat turn with at most max_steps tool executions."""
     effort = _effort_for(message, decision)
-    messages = _base_messages(store, message, history)
+    messages = _base_messages(store, message, history, skills=skills,
+                              decision=decision, image_data_uri=image_data_uri)
 
     cost = 0.0
     usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
@@ -356,6 +499,8 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
                 output = execute_tool(
                     store, call["name"], call.get("arguments") or {},
                     scheduler=scheduler, approvals=approvals,
+                    client=client, skills=skills, file_library=file_library,
+                    artifacts=artifacts, bucket=bucket,
                 )
                 messages.append(
                     {"type": "function_call_output", "call_id": call["call_id"], "output": output}
@@ -366,13 +511,18 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
 
 def run_turn_stream(message: str, client, store, *, decision: dict | None = None,
                     max_steps: int = MAX_TOOL_STEPS, history: list | None = None,
-                    scheduler=None, approvals=None, bucket: str | None = None):
+                    scheduler=None, approvals=None, bucket: str | None = None,
+                    skills=None, file_library=None, artifacts=None,
+                    image_data_uri: str | None = None):
     """Streaming twin of run_turn: yields text deltas, returns the result dict.
 
     Every model call streams through EmberClient.chat_stream (same caps);
-    tool calls arrive with each step's final ChatResult."""
+    tool calls arrive with each step's final ChatResult. Worker progress
+    events are yielded as dicts ({"status": "started"|"done"|"error", ...})
+    interleaved with the plain string deltas."""
     effort = _effort_for(message, decision)
-    messages = _base_messages(store, message, history)
+    messages = _base_messages(store, message, history, skills=skills,
+                              decision=decision, image_data_uri=image_data_uri)
     cost = 0.0
     usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
     steps = 0
@@ -408,6 +558,11 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
                     "from what I already found."
                 )
                 break
+            pending_events: list = []
+
+            def _on_progress(event):
+                pending_events.append(event)
+
             for call in res.tool_calls:
                 messages.append(
                     {
@@ -420,7 +575,11 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
                 output = execute_tool(
                     store, call["name"], call.get("arguments") or {},
                     scheduler=scheduler, approvals=approvals,
+                    client=client, skills=skills, file_library=file_library,
+                    artifacts=artifacts, on_progress=_on_progress, bucket=bucket,
                 )
+                while pending_events:
+                    yield pending_events.pop(0)
                 messages.append(
                     {"type": "function_call_output", "call_id": call["call_id"], "output": output}
                 )
@@ -430,19 +589,23 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
 
 def handle_chat(message: str, client, store, *, decision: dict | None = None,
                 history: list | None = None, scheduler=None, approvals=None,
-                bucket: str | None = None) -> dict:
+                bucket: str | None = None, skills=None, file_library=None,
+                artifacts=None, image_data_uri: str | None = None) -> dict:
     """Full chat path: route, then agent loop or direct call."""
     from .router import route
 
-    decision = decision or route(message, client)
+    decision = decision or route(message, client, skills=skills)
     if decision["needs_tools"] or decision["intent"] in {"remember", "memory_query"}:
         result = run_turn(
             message, client, store, decision=decision, history=history,
             scheduler=scheduler, approvals=approvals, bucket=bucket,
+            skills=skills, file_library=file_library, artifacts=artifacts,
+            image_data_uri=image_data_uri,
         )
         result["intent"] = decision["intent"]
         return result
-    messages = _base_messages(store, message, history)
+    messages = _base_messages(store, message, history, skills=skills,
+                              decision=decision, image_data_uri=image_data_uri)
     with client.turn_scope():
         res = client.chat(
             "chat", messages, effort=decision.get("effort", "low"),

@@ -567,6 +567,10 @@ class MockEmber:
             if self.garbage:
                 text = "not json at all (mock)"
                 out_base = 20
+            elif "sections" in (json_schema.get("properties") or {}):
+                from .artifacts import SAMPLE_OUTLINE
+
+                text = json.dumps(SAMPLE_OUTLINE)
             else:
                 text = json.dumps(self._route(user))
         elif self.force_tool_loop and tools:
@@ -574,6 +578,8 @@ class MockEmber:
                 {"call_id": f"call_mock_{self.calls}", "name": "memory_search",
                  "arguments": {"query": user[:80]}}
             ]
+        elif "input_image" in flat:
+            text = self._describe_image(user)
         elif "function_call_output" in flat:
             text = self._after_tools(flat)
         elif tools and "remember" in user:
@@ -607,6 +613,41 @@ class MockEmber:
                  "arguments": {"to": "demo@lin-family.example",
                                "subject": f"Draft re: {raw[:60]}",
                                "body": raw}}
+            ]
+        elif tools and ("delegate" in user or "in parallel" in user):
+            raw = _last_user_text(messages)
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "delegate",
+                 "arguments": {"tasks": [
+                     f"Sub-task one about: {raw[:60]}",
+                     f"Sub-task two about: {raw[:60]}",
+                 ]}}
+            ]
+        elif tools and "make artifact" in user:
+            raw = _last_user_text(messages)
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "artifact_create",
+                 "arguments": {"kind": "pdf", "title": raw[:60], "prompt": raw}}
+            ]
+        elif tools and "skill list" in user:
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "skill_list",
+                 "arguments": {}}
+            ]
+        elif tools and "load skill" in user:
+            import re
+
+            m = re.search(r"load skill\s+([a-z0-9\-]+)", user)
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "skill_load",
+                 "arguments": {"name": m.group(1) if m else "weekly-meal-plan"}}
+            ]
+        elif tools and "search my files" in user:
+            raw = _last_user_text(messages)
+            query = raw.split("search my files", 1)[-1].strip(": ").strip() or raw
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "file_search",
+                 "arguments": {"query": query}}
             ]
         elif tools and self._wants_memory(user):
             tool_calls = [
@@ -676,13 +717,29 @@ class MockEmber:
         )
 
     @staticmethod
+    def _describe_image(user: str) -> str:
+        caption = (user or "").strip()
+        if caption:
+            return f"This looks like a photo relevant to: {caption[:120]}"
+        return "This looks like a household photo with bright, simple shapes."
+
+    @staticmethod
     def _after_tools(flat: str) -> str:
         idx = flat.rfind("function_call_output")
-        tail = flat[idx: idx + 600] if idx >= 0 else ""
-        if "saved fact" in tail.lower() or "user.md" in tail.lower():
+        tail = flat[idx: idx + 900] if idx >= 0 else ""
+        low = tail.lower()
+        if "[worker 0]" in low or "worker" in low and "sub-task" in low:
+            return f"The workers finished. {tail.strip()[:400]}"
+        if "artifact" in low and ("created artifact" in low or "rendered" in low):
+            return tail.strip()[:300]
+        if "citation" in low or "chunk" in low and "files" in low:
+            return tail.strip()[:400]
+        if "skill" in low and ("loaded" in low or "playbook" in low):
+            return tail.strip()[:400]
+        if "saved fact" in low or "user.md" in low:
             fact = MockEmber._extract_fact(flat)
             return f"Saved to memory: {fact}" if fact else f"Saved: {tail.strip()[:200]}"
-        if "no matching memory" in tail.lower():
+        if "no matching memory" in low:
             return "I searched memory and found nothing on that yet."
         return f"From memory: {tail.strip()[:300]}"
 

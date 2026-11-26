@@ -11,22 +11,26 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from .agent import handle_chat, run_turn_stream
 from .approvals import ApprovalStore
+from .artifacts import ArtifactStore, generate_outline
 from .chats import ChatStore, maybe_summarize
 from .config import Settings, get_settings
+from .connectors import box_files_from_env, connector_status, semantic_index_from_env
 from .ember_client import (
     BudgetRefused, EmberClient, Ledger, default_provider, estimate_cost,
     estimate_tokens,
 )
+from .file_library import FileLibrary
 from .mailer import mailer_from_env
 from .memory import MemoryStore, ensure_seed
 from .router import route
 from .scheduler import SchedulerStore, SchedulerTicker
+from .skills import SkillStore
 from .timeline import TimelineStore, UndoUnavailable
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -34,6 +38,21 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 class ChatRequest(BaseModel):
     message: str
+    image: str | None = None  # data URI; downscaled before the model call
+
+
+class SkillRequest(BaseModel):
+    content: str
+
+
+class ArtifactRequest(BaseModel):
+    title: str = ""
+    kind: str = "pdf"
+    prompt: str = ""
+
+
+class ShareRequest(BaseModel):
+    public: bool = True
 
 
 class WriteRequest(BaseModel):
@@ -97,6 +116,14 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     approvals.ensure()
     timeline = TimelineStore(settings.db_path, settings.data_dir, settings.memory_dir)
     mailer = mailer_from_env()
+    skills = SkillStore(settings.skills_dir)
+    skills.ensure_seed()
+    file_library = FileLibrary(
+        settings.db_path, semantic_index=semantic_index_from_env()
+    )
+    file_library.ensure()
+    artifacts = ArtifactStore(settings.db_path, settings.artifacts_dir)
+    artifacts.ensure()
     main_chat = chats.ensure_main()
 
     # -- scheduler delivery (automations run under the "automation" bucket) --
@@ -115,6 +142,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             result = handle_chat(
                 prompt, client, store, scheduler=scheduler,
                 approvals=approvals, bucket="automation",
+                skills=skills, file_library=file_library, artifacts=artifacts,
             )
         except BudgetRefused as exc:
             note = f"Automation '{item['title']}' refused: {exc.friendly}"
@@ -147,6 +175,9 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     app.state.approvals = approvals
     app.state.timeline = timeline
     app.state.mailer = mailer
+    app.state.skills = skills
+    app.state.file_library = file_library
+    app.state.artifacts = artifacts
     app.state.deliver = deliver
     app.state.run_automation = run_automation
     app.state.main_chat = main_chat
@@ -175,6 +206,13 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             "mode": client.mode(),
         }
 
+    def _downscale_image(data_uri: str | None) -> str | None:
+        if not data_uri:
+            return None
+        from .images import downscale_data_uri
+
+        return downscale_data_uri(data_uri)
+
     def _chat_result(chat_id: int, message: str, result: dict) -> dict:
         chats.add_message(chat_id, "assistant", result.get("content", ""))
         timeline.log(
@@ -200,11 +238,17 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     @app.post("/api/chat")
     def chat(body: ChatRequest):
         message = (body.message or "").strip()
-        if not message:
+        if not message and not body.image:
             return JSONResponse({"error": "Message is empty."}, status_code=400)
         try:
+            image_uri = _downscale_image(body.image)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        try:
             result = handle_chat(
-                message, client, store, scheduler=scheduler, approvals=approvals
+                message, client, store, scheduler=scheduler, approvals=approvals,
+                skills=skills, file_library=file_library, artifacts=artifacts,
+                image_data_uri=image_uri,
             )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
@@ -273,9 +317,15 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         history = chats.history(chat_id)
         chats.add_message(chat_id, "user", message)
         try:
+            image_uri = _downscale_image(body.image)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        try:
             result = handle_chat(
                 message, client, store, history=history,
                 scheduler=scheduler, approvals=approvals,
+                skills=skills, file_library=file_library, artifacts=artifacts,
+                image_data_uri=image_uri,
             )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
@@ -300,10 +350,14 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             return JSONResponse({"error": "chat not found"}, status_code=404)
         history = chats.history(chat_id)
         chats.add_message(chat_id, "user", message)
+        try:
+            image_uri = _downscale_image(body.image)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
 
         def gen():
             try:
-                decision = route(message, client)
+                decision = route(message, client, skills=skills)
             except BudgetRefused as exc:
                 yield _sse({"type": "error", "message": exc.friendly,
                             "readonly": exc.reason == "readonly"})
@@ -313,6 +367,8 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                 stream = run_turn_stream(
                     message, client, store, decision=decision, history=history,
                     scheduler=scheduler, approvals=approvals,
+                    skills=skills, file_library=file_library, artifacts=artifacts,
+                    image_data_uri=image_uri,
                 )
                 while True:
                     try:
@@ -320,7 +376,10 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     except StopIteration as stop:
                         result = stop.value
                         break
-                    yield _sse({"type": "delta", "text": delta})
+                    if isinstance(delta, dict):
+                        yield _sse({"type": "worker", **delta})
+                    else:
+                        yield _sse({"type": "delta", "text": delta})
             except BudgetRefused as exc:
                 yield _sse({"type": "error", "message": exc.friendly,
                             "readonly": exc.reason == "readonly"})
@@ -423,7 +482,9 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         # Snapshot before the approved write so Undo can restore pre-state.
         checkpoint = timeline.checkpoint(f"before approval #{approval_id}")
         try:
-            receipt = approvals.execute(approval, scheduler, store, mailer)
+            receipt = approvals.execute(
+                approval, scheduler, store, mailer, artifacts=artifacts
+            )
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         done = approvals.decide(approval_id, "executed", receipt)
@@ -500,6 +561,165 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         except ValueError:
             return JSONResponse({"error": "fact is empty"}, status_code=400)
         return {"path": rel}
+
+    # -- skills (M3) --------------------------------------------------------------
+    @app.get("/api/skills")
+    def skills_list():
+        return {"skills": skills.list_skills()}
+
+    @app.get("/api/skills/{name}")
+    def skill_get(name: str):
+        skill = skills.get(name)
+        if skill is None:
+            return JSONResponse({"error": "skill not found"}, status_code=404)
+        return skill
+
+    @app.post("/api/skills")
+    def skill_save(body: SkillRequest):
+        try:
+            saved = skills.create_or_update(body.content)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        timeline.log("skill", f"Saved skill {saved['name']}", None)
+        return saved
+
+    @app.delete("/api/skills/{name}")
+    def skill_delete(name: str):
+        if not skills.delete(name):
+            return JSONResponse({"error": "skill not found"}, status_code=404)
+        timeline.log("skill", f"Deleted skill {name}", None)
+        return {"ok": True}
+
+    # -- artifacts (M3) -----------------------------------------------------------
+    @app.get("/api/artifacts")
+    def artifacts_list():
+        return {"artifacts": artifacts.list_artifacts()}
+
+    @app.post("/api/artifacts")
+    def artifact_create(body: ArtifactRequest):
+        try:
+            outline = generate_outline(client, body.prompt or body.title)
+            item = artifacts.create(body.title or outline["title"], body.kind, outline)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        except BudgetRefused as exc:
+            return JSONResponse({"error": exc.friendly}, status_code=409)
+        timeline.log("artifact", f"Created artifact #{item['id']}: {item['title']} ({item['kind']})", item["id"])
+        return item
+
+    @app.get("/api/artifacts/{artifact_id}")
+    def artifact_get(artifact_id: int):
+        item = artifacts.get(artifact_id)
+        if item is None:
+            return JSONResponse({"error": "artifact not found"}, status_code=404)
+        return item
+
+    @app.get("/api/artifacts/{artifact_id}/download")
+    def artifact_download(artifact_id: int):
+        item = artifacts.get(artifact_id)
+        if item is None:
+            return JSONResponse({"error": "artifact not found"}, status_code=404)
+        path = artifacts.file_path(item)
+        if not path.is_file():
+            return JSONResponse({"error": "artifact file is missing"}, status_code=404)
+        media = {
+            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "pdf": "application/pdf",
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "html": "text/html",
+        }.get(item["kind"], "application/octet-stream")
+        return FileResponse(str(path), media_type=media, filename=path.name)
+
+    @app.get("/api/artifacts/{artifact_id}/preview")
+    def artifact_preview(artifact_id: int):
+        item = artifacts.get(artifact_id)
+        if item is None:
+            return JSONResponse({"error": "artifact not found"}, status_code=404)
+        path = artifacts.file_path(item)
+        if not path.is_file():
+            return JSONResponse({"error": "artifact file is missing"}, status_code=404)
+        if item["kind"] == "html":
+            return FileResponse(str(path), media_type="text/html")
+        if item["kind"] == "pdf":
+            return FileResponse(str(path), media_type="application/pdf")
+        # Otherwise preview shows the outline the model wrote.
+        return JSONResponse({
+            "kind": item["kind"], "title": item["title"],
+            "public": item["public"], "outline": item["outline"],
+        })
+
+    @app.post("/api/artifacts/{artifact_id}/share")
+    def artifact_share(artifact_id: int, body: ShareRequest):
+        item = artifacts.get(artifact_id)
+        if item is None:
+            return JSONResponse({"error": "artifact not found"}, status_code=404)
+        if body.public:
+            # Pages are private by default: sharing needs an approval.
+            approval = approvals.propose(
+                "page_share", f"Share page #{artifact_id} publicly",
+                {"id": artifact_id},
+            )
+            timeline.log("approval", f"Proposed page share for #{artifact_id}", approval["id"])
+            return {"approval": approval, "shared": False}
+        updated = artifacts.set_public(artifact_id, False)
+        timeline.log("artifact", f"Page #{artifact_id} made private", artifact_id)
+        return {"artifact": updated, "shared": False}
+
+    # -- files / ask-my-files (M3) ------------------------------------------------
+    @app.post("/api/files")
+    async def files_upload(file: UploadFile):
+        data = await file.read()
+        try:
+            saved = file_library.add_file(file.filename or "", data)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        timeline.log("file", f"Uploaded {saved['name']} ({saved['chunks']} chunks)", None)
+        return saved
+
+    @app.get("/api/files")
+    def files_list():
+        return {"files": file_library.list_files()}
+
+    @app.get("/api/files/{name}/text")
+    def files_text(name: str):
+        text = file_library.get_file_text(name)
+        if text is None:
+            return JSONResponse({"error": "file not found"}, status_code=404)
+        return {"name": name, "text": text}
+
+    @app.get("/api/files/search")
+    def files_search(q: str = Query(...), top_k: int = Query(5, ge=1, le=20)):
+        hits = file_library.search(q, top_k=top_k)
+        return {"q": q, "results": hits,
+                "citations": [h["citation"] for h in hits]}
+
+    # -- connectors / settings (M3) ------------------------------------------------
+    @app.get("/api/connectors")
+    def connectors():
+        return {"connectors": connector_status()}
+
+    @app.get("/api/box/files")
+    def box_list():
+        box = box_files_from_env()
+        if box is None:
+            return JSONResponse({"error": "Box is off (set BOX_DEVELOPER_TOKEN)"},
+                                status_code=409)
+        return {"files": box.list_files()}
+
+    @app.post("/api/box/import/{file_id}")
+    def box_import(file_id: str):
+        box = box_files_from_env()
+        if box is None:
+            return JSONResponse({"error": "Box is off (set BOX_DEVELOPER_TOKEN)"},
+                                status_code=409)
+        try:
+            name, data = box.download(file_id)
+            saved = file_library.add_file(name, data)
+        except (KeyError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        timeline.log("file", f"Imported Box file {saved['name']}", None)
+        return saved
 
     # -- budget (M1) ------------------------------------------------------------
     @app.get("/api/budget")
