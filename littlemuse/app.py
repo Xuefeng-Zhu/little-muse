@@ -8,7 +8,9 @@ the inbox + approvals gate, and the timeline with checkpoints/undo.
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI, Query, UploadFile
@@ -39,7 +41,47 @@ from .memory import MemoryStore, ensure_seed
 from .router import route
 from .scheduler import SchedulerStore, SchedulerTicker
 from .skills import SkillStore
-from .timeline import TimelineStore, UndoUnavailable
+from .timeline import LEGACY_TOOL_VERBS, TimelineStore, UndoUnavailable
+
+_TOOL_VERBS_RICH = dict(LEGACY_TOOL_VERBS)
+
+
+def _human_tool_summary(name: str, args: dict | None, message: str) -> str:
+    """One-line human summary of a tool call, for activity rows.
+
+    Never leaks tool names, call ids, or memory paths — only a plain
+    sentence like ``Looked up Mia in memory``.
+    """
+    name = (name or "").strip()
+    args = args or {}
+
+    def arg(key: str, cap: int = 48) -> str:
+        val = str(args.get(key) or "").strip()
+        val = " ".join(val.split())
+        return val[:cap] + ("…" if len(val) > cap else "")
+
+    if name == "memory_search":
+        q = arg("query") or " ".join(str(message or "").split())[:48]
+        return f"Looked up {q} in memory" if q else "Looked in memory"
+    if name == "file_search":
+        q = arg("query") or " ".join(str(message or "").split())[:48]
+        return f"Searched your files for {q}" if q else "Searched your files"
+    if name == "remember_fact":
+        return "Saved to memory"
+    if name == "memory_write":
+        return "Saved to memory"
+    if name == "reminder_create":
+        title = arg("title", 50)
+        return f"Set a reminder: {title}" if title else "Set a reminder"
+    if name == "task_create":
+        title = arg("title", 50)
+        return f"Set a task: {title}" if title else "Set a task"
+    if name == "automation_create":
+        title = arg("title", 50)
+        return f"Set up an automation: {title}" if title else "Set up an automation"
+    if name == "goal_update":
+        return "Updated a goal"
+    return _TOOL_VERBS_RICH.get(name, "Did a task")
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -159,6 +201,21 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     briefings.ensure()
     main_chat = chats.ensure_main()
 
+    # In-flight work registry for the header status line: an active chat
+    # stream or a running background job (automation/consolidation) counts;
+    # merely scheduled items (reminders that exist but are not running) do not.
+    inflight = {"lock": threading.Lock(), "streams": 0, "background": 0}
+
+    @contextlib.contextmanager
+    def inflight_span(kind: str):
+        with inflight["lock"]:
+            inflight[kind] = inflight.get(kind, 0) + 1
+        try:
+            yield
+        finally:
+            with inflight["lock"]:
+                inflight[kind] = max(0, inflight.get(kind, 0) - 1)
+
     # -- scheduler delivery (automations run under the "automation" bucket) --
     def run_automation(item: dict) -> str:
         prompt = item.get("body") or item.get("title") or ""
@@ -209,17 +266,18 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         return note
 
     def deliver(item: dict, late: bool) -> str:
-        if item["kind"] == "automation":
-            if item.get("title") == CONSOLIDATION_TITLE:
-                return run_consolidation_job(item)
-            if item.get("title") == GOAL_CHECKIN_TITLE:
-                return run_goal_checkin_job(item)
-            return run_automation(item)
-        note = f"{item['kind']} due: {item['title']}"
-        if late:
-            note += " (delivered late — missed while the app was off)"
-        timeline.log("delivery", note, item["id"])
-        return note
+        with inflight_span("background"):
+            if item["kind"] == "automation":
+                if item.get("title") == CONSOLIDATION_TITLE:
+                    return run_consolidation_job(item)
+                if item.get("title") == GOAL_CHECKIN_TITLE:
+                    return run_goal_checkin_job(item)
+                return run_automation(item)
+            note = f"{item['kind']} due: {item['title']}"
+            if late:
+                note += " (delivered late — missed while the app was off)"
+            timeline.log("delivery", note, item["id"])
+            return note
 
     # M4 background jobs: weekly goal check-in + nightly consolidation.
     ensure_goal_checkin_automation(scheduler)
@@ -283,6 +341,38 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             "mode": client.mode(),
         }
 
+    @app.get("/api/status")
+    def agent_status():
+        """Header status derived from genuine in-flight work only.
+
+        ``streaming`` (a chat turn in progress) and ``background_running``
+        (an automation job executing right now) are the only "running"
+        sources; merely scheduled items don't count. Otherwise the app is
+        ``idle`` — or reports how many approvals are waiting.
+        """
+        with inflight["lock"]:
+            streaming = inflight.get("streams", 0) > 0
+            background = inflight.get("background", 0) > 0
+        pending = len(approvals.list_approvals(status="pending"))
+        if streaming or background:
+            return {
+                "status": "running", "text": "Working…",
+                "streaming": streaming, "background_running": background,
+                "approvals_waiting": pending,
+            }
+        if pending:
+            return {
+                "status": "approvals",
+                "text": f"{pending} approval" + ("s" if pending != 1 else "") + " waiting",
+                "streaming": False, "background_running": False,
+                "approvals_waiting": pending,
+            }
+        return {
+            "status": "idle", "text": "Idle",
+            "streaming": False, "background_running": False,
+            "approvals_waiting": 0,
+        }
+
     def _downscale_image(data_uri: str | None) -> str | None:
         if not data_uri:
             return None
@@ -292,14 +382,17 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
 
     def _chat_result(chat_id: int, message: str, result: dict) -> dict:
         chats.add_message(chat_id, "assistant", result.get("content", ""))
-        timeline.log(
-            "chat",
-            f"Chat in '{(chats.get(chat_id) or {}).get('name', chat_id)}': "
-            f"{message[:80]} — {result.get('content', '')[:120]}",
-            chat_id,
-        )
-        for tool_name in result.get("tools_used") or []:
-            timeline.log("tool", f"Tool {tool_name} in chat #{chat_id}", chat_id)
+        chat_name = (chats.get(chat_id) or {}).get("name") or "chat"
+        timeline.log("chat", f"Answered in {chat_name}", chat_id)
+        detail = result.get("tools_detail") or [
+            {"name": n, "arguments": {}} for n in (result.get("tools_used") or [])
+        ]
+        for item in detail:
+            timeline.log(
+                "tool",
+                _human_tool_summary(item.get("name", ""), item.get("arguments") or {}, message),
+                chat_id,
+            )
         try:
             summary = maybe_summarize(
                 chats, chat_id, client,
@@ -309,7 +402,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         except BudgetRefused:
             summary = None  # summary is background work; never block the reply
         if summary:
-            timeline.log("summary", f"Chat #{chat_id} summarized: {summary[:200]}", chat_id)
+            timeline.log("summary", "Summarized a chat", chat_id)
         return result
 
     @app.post("/api/chat")
@@ -322,11 +415,12 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         try:
-            result = handle_chat(
-                message, client, store, scheduler=scheduler, approvals=approvals,
-                skills=skills, file_library=file_library, artifacts=artifacts,
-                image_data_uri=image_uri, goals=goals,
-            )
+            with inflight_span("streams"):
+                result = handle_chat(
+                    message, client, store, scheduler=scheduler, approvals=approvals,
+                    skills=skills, file_library=file_library, artifacts=artifacts,
+                    image_data_uri=image_uri, goals=goals,
+                )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
             return {
@@ -341,7 +435,15 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                 "tools_used": [],
             }
         result["readonly"] = False
-        timeline.log("chat", f"Chat: {message[:80]}", None)
+        timeline.log("chat", "Answered a question", None)
+        for item in result.get("tools_detail") or [
+            {"name": n, "arguments": {}} for n in (result.get("tools_used") or [])
+        ]:
+            timeline.log(
+                "tool",
+                _human_tool_summary(item.get("name", ""), item.get("arguments") or {}, message),
+                None,
+            )
         return result
 
     # -- chats ---------------------------------------------------------------
@@ -398,12 +500,13 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         try:
-            result = handle_chat(
-                message, client, store, history=history,
-                scheduler=scheduler, approvals=approvals,
-                skills=skills, file_library=file_library, artifacts=artifacts,
-                image_data_uri=image_uri, goals=goals,
-            )
+            with inflight_span("streams"):
+                result = handle_chat(
+                    message, client, store, history=history,
+                    scheduler=scheduler, approvals=approvals,
+                    skills=skills, file_library=file_library, artifacts=artifacts,
+                    image_data_uri=image_uri, goals=goals,
+                )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
             return {
@@ -433,6 +536,10 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             return JSONResponse({"error": str(exc)}, status_code=400)
 
         def gen():
+            with inflight_span("streams"):
+                yield from _gen(chat_id, message, history, image_uri)
+
+        def _gen(chat_id: int, message: str, history: list, image_uri: str | None):
             try:
                 decision = route(message, client, skills=skills)
             except BudgetRefused as exc:

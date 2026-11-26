@@ -210,12 +210,16 @@ class GoalsStore:
 
     def update_progress(self, goal_id: int, progress: int) -> dict | None:
         progress = _clamp(progress)
+        # Reaching 100% completes the goal (moves it to the Goals section);
+        # dropping below reopens it. Archived stays untouched.
+        status = "done" if progress >= 100 else "active"
         with self._lock:
             con = self._connect()
             try:
                 cur = con.execute(
-                    "UPDATE goals SET progress=?, updated=? WHERE id=?",
-                    (progress, time.time(), goal_id),
+                    "UPDATE goals SET progress=?, status=CASE WHEN status='archived' "
+                    "THEN status ELSE ? END, updated=? WHERE id=?",
+                    (progress, status, time.time(), goal_id),
                 )
                 con.commit()
                 if cur.rowcount == 0:
@@ -277,9 +281,13 @@ class GoalsStore:
                         "SELECT COUNT(*) FROM goal_milestones WHERE goal_id=? AND done=1", (gid,)
                     ).fetchone()[0]
                     if total:
+                        pct = _clamp(round(100 * done_count / total))
+                        st = "done" if pct >= 100 else "active"
                         con.execute(
-                            "UPDATE goals SET progress=?, updated=? WHERE id=?",
-                            (_clamp(round(100 * done_count / total)), time.time(), gid),
+                            "UPDATE goals SET progress=?, status=CASE WHEN "
+                            "status='archived' THEN status ELSE ? END, updated=? "
+                            "WHERE id=?",
+                            (pct, st, time.time(), gid),
                         )
                         con.commit()
             finally:
