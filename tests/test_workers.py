@@ -56,7 +56,8 @@ def test_delegate_progress_events(client):
 def test_delegate_tool_via_agent_loop(client, store):
     result = run_turn("delegate meal planning in parallel", client, store)
     assert "delegate" in result["tools_used"]
-    assert "[worker 0]" in result["content"]
+    assert "workers finished" in result["content"].lower()
+    assert "[worker" not in result["content"]  # no worker internals in the bubble
     # ledger holds the worker feature rows alongside the main loop
     assert "worker" in client.ledger.spent_by_feature()
 

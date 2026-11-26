@@ -498,7 +498,7 @@ def _base_messages(store, message: str, history: list | None, *,
 
 
 def _fold_result(content: str, cost: float, usage: dict, tools_used: list,
-                 mode: str) -> dict:
+                 mode: str, tools_detail: list | None = None) -> dict:
     return {
         "content": content,
         "cost_usd": cost,
@@ -508,6 +508,7 @@ def _fold_result(content: str, cost: float, usage: dict, tools_used: list,
         else 0.0,
         "steps": len(tools_used),
         "tools_used": tools_used,
+        "tools_detail": tools_detail or [],
         "mode": mode,
     }
 
@@ -526,6 +527,7 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
     usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
     steps = 0
     tools_used: list = []
+    tools_detail: list = []
     mode = "full"
     content = ""
     with client.turn_scope():
@@ -568,7 +570,10 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
                     {"type": "function_call_output", "call_id": call["call_id"], "output": output}
                 )
                 tools_used.append(call["name"])
-    return _fold_result(content, cost, usage, tools_used, mode)
+                tools_detail.append(
+                    {"name": call["name"], "arguments": call.get("arguments") or {}}
+                )
+    return _fold_result(content, cost, usage, tools_used, mode, tools_detail)
 
 
 def run_turn_stream(message: str, client, store, *, decision: dict | None = None,
@@ -589,6 +594,7 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
     usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
     steps = 0
     tools_used: list = []
+    tools_detail: list = []
     mode = "full"
     content = ""
     with client.turn_scope():
@@ -646,7 +652,10 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
                     {"type": "function_call_output", "call_id": call["call_id"], "output": output}
                 )
                 tools_used.append(call["name"])
-    return _fold_result(content, cost, usage, tools_used, mode)
+                tools_detail.append(
+                    {"name": call["name"], "arguments": call.get("arguments") or {}}
+                )
+    return _fold_result(content, cost, usage, tools_used, mode, tools_detail)
 
 
 def handle_chat(message: str, client, store, *, decision: dict | None = None,
@@ -680,6 +689,7 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
         "cache_hit_pct": res.cache_hit_pct,
         "steps": 0,
         "tools_used": [],
+        "tools_detail": [],
         "mode": res.mode,
         "intent": decision["intent"],
     }

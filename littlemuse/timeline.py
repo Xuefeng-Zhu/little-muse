@@ -39,6 +39,81 @@ class UndoUnavailable(Exception):
         self.friendly = friendly
 
 
+INTERNAL_MARKERS = (
+    "function_call", "call_mock_", "call_id", "You are Little Muse",
+    "prompt_cache", "function_call_output", "retrieved memory",
+    "Memory context (local retrieval)", "function_call_output",
+)
+
+LEGACY_TOOL_VERBS = {
+    "memory_search": "Looked in memory",
+    "memory_write": "Saved to memory",
+    "remember_fact": "Saved to memory",
+    "reminder_create": "Set a reminder",
+    "task_create": "Set a task",
+    "automation_create": "Set up an automation",
+    "reminder_list": "Checked reminders",
+    "reminder_cancel": "Cancelled a reminder",
+    "email_draft": "Drafted an email",
+    "skill_list": "Checked skills",
+    "skill_load": "Loaded a skill",
+    "delegate": "Ran parallel checks",
+    "artifact_create": "Made an artifact",
+    "goal_update": "Updated a goal",
+    "file_search": "Searched your files",
+}
+
+KIND_GENERIC = {
+    "chat": "Answered in chat",
+    "summary": "Summarized a chat",
+    "tool": "Did a task",
+    "automation": "Ran an automation",
+    "delivery": "Delivered a reminder",
+    "approval": "Updated an approval",
+    "schedule": "Updated a reminder",
+    "goal": "Updated a goal",
+    "consolidation": "Cleaned up memory",
+    "idea": "Updated an idea",
+    "feed": "Made the feed",
+    "skill": "Updated a skill",
+    "artifact": "Made an artifact",
+    "file": "Updated files",
+    "checkpoint": "Took a checkpoint",
+    "undo": "Restored a checkpoint",
+}
+
+
+def humanize_summary(summary: str, kind: str = "") -> str:
+    """Short human sentence for activity rows; internals never leak.
+
+    Rewrites legacy verbose drafts (``Tool memory_search in chat #1``,
+    ``Chat in 'Main chat': ... — <model dump>``) and any summary carrying
+    system-prompt / tool-schema / memory-path fragments, for any provider.
+    """
+    import re
+
+    text = " ".join(str(summary or "").split()).strip()
+    if not text:
+        return KIND_GENERIC.get(kind, "Did a task")
+    if any(marker in text for marker in INTERNAL_MARKERS):
+        return KIND_GENERIC.get(kind, "Did a task")
+    m = re.match(r"^Tool (\w+) in chat #\d+$", text)
+    if m:
+        return LEGACY_TOOL_VERBS.get(m.group(1), "Did a task")
+    m = re.match(r"^Chat in '([^']+)':", text)
+    if m:
+        return f"Answered in {m.group(1)}"
+    if re.match(r"^Chat #\d+ summarized:", text):
+        return "Summarized a chat"
+    if re.match(r"^Chat:", text):
+        return "Answered a question"
+    # Strip one-line memory-path citations if they slipped through.
+    text = re.sub(r"\[(?:[^\]]*\.md)\]\s*[-:]?\s*", "", text)
+    if len(text) > 180:
+        text = text[:177].rstrip() + "…"
+    return text
+
+
 class TimelineStore:
     """Timeline events + data-dir checkpoints/undo for one data dir."""
 
@@ -71,6 +146,7 @@ class TimelineStore:
 
     # -- events ---------------------------------------------------------------
     def log(self, kind: str, summary: str, ref_id: int | None = None) -> dict:
+        summary = humanize_summary(summary, kind)
         with self._lock:
             con = self._connect()
             try:
@@ -97,7 +173,8 @@ class TimelineStore:
             finally:
                 con.close()
         return [
-            {"id": r[0], "ts": r[1], "kind": r[2], "summary": r[3], "ref_id": r[4]}
+            {"id": r[0], "ts": r[1], "kind": r[2],
+             "summary": humanize_summary(r[3], r[2]), "ref_id": r[4]}
             for r in rows
         ]
 

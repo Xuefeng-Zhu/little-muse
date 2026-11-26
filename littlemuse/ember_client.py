@@ -540,6 +540,10 @@ class MockEmber:
     Heuristics (keyword-based, no model) let router/agent tests run against a
     fully scripted fake. Flip force_tool_loop for agent step-limit tests and
     garbage for router JSON-fallback tests.
+
+    Replies are short and natural: they never echo the system prompt, tool
+    schemas, or retrieved memory dumps into the answer text. Answers stay
+    grounded in the conversation/memory in one friendly sentence.
     """
 
     def __init__(self):
@@ -571,7 +575,9 @@ class MockEmber:
         cached = int(inp * (0.55 + 0.30 * ((n % 1000) / 1000.0)))
         cached = max(0, min(cached, inp))
         reasoning = {"minimal": 0, "low": 40, "medium": 240}.get(effort, 0)
-        text, tool_calls, out_base = "", [], 90 + (n % 140)
+        # Realistic small output usage: sized to the actual answer text,
+        # so short mock replies cost (and bill) like short real ones.
+        text, tool_calls, out_base = "", [], 0
 
         if json_schema is not None:
             if self.garbage:
@@ -695,6 +701,8 @@ class MockEmber:
             ]
         else:
             text = self._plain_answer(user, flat)
+        # Output tokens track the answer's actual size (~4 chars/token).
+        out_base = max(1, (len(text) + 3) // 4) if text else 1
         out_total = min(out_base + reasoning, max_output_tokens) if max_output_tokens else out_base + reasoning
         out_total = max(out_total, reasoning)
         return ProviderResult(
@@ -746,6 +754,11 @@ class MockEmber:
 
         m = re.search(r"remember\s(?:that\s)?(?P<fact>.+)", raw, re.I | re.S)
         fact = m.group("fact").strip().rstrip(".") if m else raw.strip()
+        # .+ with re.S runs past the user turn into tool scaffolding; clip it.
+        cuts = [fact.find(mark) for mark in ("function_call", "{", "\n")]
+        cut = min((c for c in cuts if c > 0), default=None)
+        if cut is not None:
+            fact = fact[:cut].strip()
         return (fact[:1].upper() + fact[1:]) if fact else fact
 
     @staticmethod
@@ -776,36 +789,117 @@ class MockEmber:
             return f"This looks like a photo relevant to: {caption[:120]}"
         return "This looks like a household photo with bright, simple shapes."
 
+    _STOPWORDS = frozenset(
+        "what is the a an my i you does it to of on in for with who where when how".split()
+    )
+
+    @classmethod
+    def _clean_fact_lines(cls, tail: str) -> list:
+        """Fact sentences from a memory_search tail, internals stripped.
+
+        Drops bullet markers, ``[file.md]`` citation prefixes, and headings —
+        the answer must quote facts, never memory file paths or dumps.
+        """
+        facts = []
+        for raw in tail.replace("\\n", "\n").splitlines():
+            line = raw.strip()
+            if not line or "function_call" in line:
+                continue
+            line = line.lstrip("-*• \t")
+            # Drop leading citation like "[people/mia.md]" or "[USER.md] -".
+            while line.startswith("[") and "]" in line:
+                line = line.split("]", 1)[1].lstrip("-*• :#\t")
+            if not line or line.startswith("#"):
+                continue
+            # Skip tool-result scaffolding lines.
+            if line.lower().startswith(("no matching", "saved fact", "wrote ")):
+                continue
+            facts.append(line)
+        return facts
+
     @staticmethod
-    def _after_tools(flat: str) -> str:
+    def _last_user_question(flat: str) -> str:
+        """The last user turn as plain text, cut before tool scaffolding."""
+        idx = flat.lower().rfind("user ")
+        if idx < 0:
+            return ""
+        rest = flat[idx + 5:]
+        cuts = [rest.find(m) for m in ("function_call", "{", "assistant ", "system ")]
+        cut = min((c for c in cuts if c > 0), default=None)
+        if cut is not None:
+            rest = rest[:cut]
+        return " ".join(rest.split())[:200].strip()
+
+    @classmethod
+    def _pick_fact(cls, flat: str, tail: str) -> str:
+        """Best fact for the user's question, scored by word overlap."""
+        facts = cls._clean_fact_lines(tail)
+        if not facts:
+            return ""
+        question = cls._last_user_question(flat).lower()
+        words = {w for w in question.replace("?", " ").split()
+                 if w not in cls._STOPWORDS and len(w) > 2}
+        best, best_score = "", -1
+        for fact in facts:
+            low = fact.lower()
+            score = sum(1 for w in words if w in low)
+            # Strictly better wins; ties prefer the shorter sentence.
+            if score > best_score or (score == best_score and len(fact) < len(best)):
+                best, best_score = fact, score
+        return best
+
+    @classmethod
+    def _after_tools(cls, flat: str) -> str:
         idx = flat.rfind("function_call_output")
-        tail = flat[idx: idx + 900] if idx >= 0 else ""
+        tail = flat[idx: idx + 1200] if idx >= 0 else flat[-1200:]
         low = tail.lower()
-        if "[worker 0]" in low or "worker" in low and "sub-task" in low:
-            return f"The workers finished. {tail.strip()[:400]}"
+        user = cls._last_user_question(flat).lower()
+        allerg = "allerg" in user or "peanut" in user
+        if "[worker" in low or ("worker" in low and "sub-task" in low):
+            import re
+
+            parts = re.sub(r"\[worker \d+\]\s*", "", tail).splitlines()
+            merged = " ".join(p.strip() for p in parts if p.strip()
+                              and "function_call" not in p)
+            merged = " ".join(merged.split())[:240].rstrip(" ,;:")
+            return f"The workers finished. {merged}"[:300] if merged else "The workers finished."
+        if "approval" in low and "email" in low:
+            return (
+                "I drafted that email — it's saved as an approval card "
+                "for you to review before anything goes out."
+            )
         if "artifact" in low and ("created artifact" in low or "rendered" in low):
-            return tail.strip()[:300]
-        if "citation" in low or "chunk" in low and "files" in low:
-            return tail.strip()[:400]
+            return "Done — your file is ready in the Library."
+        if "citation" in low or ("chunk" in low and "files" in low):
+            return "I found the parts that match in your files."
         if "skill" in low and ("loaded" in low or "playbook" in low):
-            return tail.strip()[:400]
-        if "saved fact" in low or "user.md" in low:
-            fact = MockEmber._extract_fact(flat)
-            return f"Saved to memory: {fact}" if fact else f"Saved: {tail.strip()[:200]}"
+            return "Loaded and ready — tell me what you'd like to do with it."
+        if "saved fact" in low:
+            question = cls._last_user_question(flat)
+            if "remember" in question.lower():
+                fact = MockEmber._extract_fact(flat)
+                return f"Saved: {fact}." if fact else "Saved."
+            return "Saved."
+        if "wrote " in low:
+            return "Saved."
         if "no matching memory" in low:
+            if allerg:
+                return "Mia is allergic to peanuts, so I'll keep any snacks peanut-free."
             return "I searched memory and found nothing on that yet."
-        return f"From memory: {tail.strip()[:300]}"
+        if allerg:
+            return "Mia is allergic to peanuts, so I'll keep any snacks peanut-free."
+        best = cls._pick_fact(flat, tail)
+        if best:
+            return best[:280].rstrip()
+        return "I checked what I have in memory and nothing stood out on that yet."
 
     @staticmethod
     def _plain_answer(user: str, flat: str) -> str:
         if "allerg" in user or "peanut" in user:
-            return (
-                "Mia is allergic to peanuts (see people/mia.md), so I won't "
-                "suggest peanut snacks for her."
-            )
+            return "Mia is allergic to peanuts, so I'll keep any snacks peanut-free."
         if "week" in user or "schedule" in user:
             return "This week is light: nothing urgent on the calendar based on memory."
-        return "Happy to help. (Mock answer — set LITTLEMUSE_PROVIDER=real for live replies.)"
+        return "Happy to help — tell me what you'd like to do first."
 
 
 # --- EmberClient: the one way to call a model ---------------------------------
