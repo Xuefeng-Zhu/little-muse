@@ -586,7 +586,13 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
     Every model call streams through EmberClient.chat_stream (same caps);
     tool calls arrive with each step's final ChatResult. Worker progress
     events are yielded as dicts ({"status": "started"|"done"|"error", ...})
-    interleaved with the plain string deltas."""
+    interleaved with the plain string deltas.
+
+    Interim text emitted before a tool call is NOT yielded as delta (which
+    would concatenate it with the final answer). Instead it is buffered
+    per step and yielded as {"type": "thinking", "text": ...} so the UI
+    can render it as a small muted line that is discarded when the final
+    answer starts. Only the final step's deltas are yielded as strings."""
     effort = _effort_for(message, decision)
     messages = _base_messages(store, message, history, skills=skills,
                               decision=decision, image_data_uri=image_data_uri)
@@ -599,6 +605,7 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
     content = ""
     with client.turn_scope():
         while True:
+            step_chunks: list[str] = []
             stream = client.chat_stream(
                 "chat", messages, effort=effort, max_output_tokens=1024,
                 tools=TOOLS, bucket=bucket,
@@ -610,14 +617,32 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
                 except StopIteration as stop:
                     res = stop.value
                     break
-                yield delta
+                # Buffer deltas for this step. We cannot yield yet: we need
+                # to know whether this step will end with a tool call (interim
+                # thinking) or is the final answer (the only delta text the
+                # bubble should show).
+                step_chunks.append(delta)
             cost += res.cost_usd
             for key in usage:
                 usage[key] += int(res.usage.get(key, 0))
             mode = res.mode
             if not res.tool_calls:
-                content = res.text
+                # Final step: replay buffered chunks as deltas. The joined
+                # chunks are the only text persisted for the turn.
+                joined = "".join(step_chunks)
+                content = joined if step_chunks else res.text
+                for chunk in step_chunks:
+                    yield chunk
+                # If the provider returned text but yielded no chunks
+                # (edge case), stream it now so the UI still receives it.
+                if not step_chunks and res.text:
+                    yield res.text
                 break
+            else:
+                # Interim step: its text (if any) is thinking, not the answer.
+                interim = "".join(step_chunks)
+                if interim:
+                    yield {"type": "thinking", "text": interim}
             steps += 1
             if steps > max_steps:
                 content = (
