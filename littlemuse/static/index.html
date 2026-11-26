@@ -75,6 +75,24 @@
   .pill.late { background: #f8e6dd; border-color: var(--red); color: var(--red); }
   .pill.pending { background: #fdf6df; }
   .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .briefing { font-family: Georgia, serif; font-size: 20px; }
+  .err { background: #f8e6dd; border: 1px solid var(--red); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; display: none; }
+  .loading { color: var(--amber); }
+  .empty { color: #6b6259; font-style: italic; padding: 6px 0; }
+  .goalbar { height: 8px; background: #e8dcc0; border-radius: 4px; overflow: hidden; margin: 4px 0 8px; }
+  .goalbar > div { height: 100%; background: var(--clay); }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--clay); border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -1px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (max-width: 640px) {
+    main { padding: 12px; }
+    header { padding: 12px; }
+    nav { padding: 8px 12px 0; overflow-x: auto; flex-wrap: nowrap; }
+    nav button { white-space: nowrap; }
+    .mem, .chatwrap, .home-grid { grid-template-columns: 1fr; }
+    .msg { max-width: 92%; }
+    .small { font-size: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -84,21 +102,81 @@
   <span class="tag" id="spend-tag">spent …</span>
 </header>
 <nav role="tablist">
-  <button role="tab" data-tab="chat" aria-selected="true">Chat</button>
+  <button role="tab" data-tab="home" aria-selected="true">Home</button>
+  <button role="tab" data-tab="chat" aria-selected="false">Chat</button>
+  <button role="tab" data-tab="feed" aria-selected="false">Feed</button>
+  <button role="tab" data-tab="ideas" aria-selected="false">Ideas</button>
+  <button role="tab" data-tab="goals" aria-selected="false">Goals</button>
   <button role="tab" data-tab="timeline" aria-selected="false">Timeline</button>
+  <button role="tab" data-tab="artifacts" aria-selected="false">Artifacts</button>
   <button role="tab" data-tab="reminders" aria-selected="false">Reminders</button>
   <button role="tab" data-tab="inbox" aria-selected="false">Inbox</button>
   <button role="tab" data-tab="memory" aria-selected="false">Memory</button>
   <button role="tab" data-tab="skills" aria-selected="false">Skills</button>
-  <button role="tab" data-tab="artifacts" aria-selected="false">Artifacts</button>
-  <button role="tab" data-tab="files" aria-selected="false">Files</button>
-  <button role="tab" data-tab="budget" aria-selected="false">Budget</button>
   <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
+  <button role="tab" data-tab="budget" aria-selected="false">Budget</button>
+  <button role="tab" data-tab="files" aria-selected="false">Files</button>
 </nav>
 <main>
   <div id="banner"></div>
+  <div id="errbox" class="err" role="alert"></div>
 
-  <section class="tab active" id="tab-chat" role="tabpanel">
+  <section class="tab active" id="tab-home" role="tabpanel">
+    <div class="card briefing"><div id="home-briefing"><span class="loading"><span class="spinner"></span> Loading today…</span></div></div>
+    <div class="home-grid">
+      <div class="card"><strong>Today</strong><div id="home-today" style="margin-top:8px"></div></div>
+      <div class="card"><strong>Needs your call</strong><div id="home-approvals" style="margin-top:8px"></div></div>
+      <div class="card"><strong>Latest feed</strong><div id="home-feed" style="margin-top:8px"></div></div>
+      <div class="card"><strong>Goals</strong><div id="home-goals" style="margin-top:8px"></div></div>
+      <div class="card"><strong>Budget</strong><div id="home-budget" style="margin-top:8px"></div></div>
+      <div class="card"><strong>Quick actions</strong>
+        <div class="actions">
+          <button class="go" data-go="chat">Chat</button>
+          <button class="secondary" data-go="feed">Feed</button>
+          <button class="secondary" data-go="ideas">Ideas</button>
+          <button class="secondary" data-go="goals">Goals</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-feed" role="tabpanel">
+    <div class="card">
+      <strong>Daily digest</strong>
+      <div class="small">Built from memory, reminders, and inbox. With <code>LITTLEMUSE_WEB_SEARCH=true</code> it adds Ember web search under its own $0.25 / 4-per-day budget; with <code>EXA_API_KEY</code> set, Exa can be the source instead.</div>
+      <div class="actions"><button class="go" id="feed-gen">Generate today's digest</button><span class="small" id="feed-meta"></span></div>
+      <div id="feed-list" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-ideas" role="tabpanel">
+    <div class="card">
+      <strong>Ideas</strong>
+      <div class="small">From the agent — memory plus your reminders. Accept turns one into a task, reminder, or approval; dismiss hides it.</div>
+      <div id="idea-list" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>New idea</strong>
+      <div class="row"><input type="text" id="idea-title" placeholder="e.g. Batch Saturday breakfasts"></div>
+      <div class="row"><input type="text" id="idea-body" placeholder="Why it helps…"></div>
+      <div class="row"><select id="idea-kind"><option value="reminder">Reminder</option><option value="task">Task</option><option value="approval">Approval</option><option value="memory">Memory</option></select><button class="go" id="idea-add">Add</button></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-goals" role="tabpanel">
+    <div class="card">
+      <strong>Goals</strong>
+      <div id="goal-list" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>New goal</strong>
+      <div class="row"><input type="text" id="goal-title" placeholder="Goal title"></div>
+      <div class="row"><input type="text" id="goal-desc" placeholder="Optional description"></div>
+      <div class="row"><button class="go" id="goal-add">Add goal</button><span class="small">Weekly check-ins summarize progress in the Timeline.</span></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-chat" role="tabpanel">
     <div class="chatwrap">
       <div class="card">
         <strong>Chats</strong>
@@ -294,9 +372,23 @@
 
   <section class="tab" id="tab-settings" role="tabpanel">
     <div class="card">
+      <strong>Budget gauge</strong>
+      <div id="set-budget" style="margin-top:8px">Loading…</div>
+      <div class="small">Full breakdown in the <a href="#" data-go="budget">Budget</a> tab. At 80% spent the app goes terse; at 100% it is read-only.</div>
+    </div>
+    <div class="card">
       <strong>Connectors</strong>
       <div class="small">All optional and off by default. Key presence is shown as yes/no — key values are never displayed.</div>
       <div id="conn-list" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>Feed search</strong>
+      <div class="small">Enable with <code>LITTLEMUSE_WEB_SEARCH=true</code> (Ember web search, $0.25 total / 4 queries a day) or set <code>EXA_API_KEY</code> to use Exa as the source. Otherwise the feed is local and free.</div>
+    </div>
+    <div class="card">
+      <strong>Memory consolidation</strong>
+      <div class="small">A nightly job reads today's daily note and proposes merge / update / forget edits as approval cards — nothing changes without your OK.</div>
+      <div class="actions"><button class="secondary" id="set-consol">Run consolidation now</button><span class="small" id="set-consol-msg"></span></div>
     </div>
     <div class="card">
       <strong>Voice</strong>
@@ -309,15 +401,37 @@ const $ = (s) => document.querySelector(s);
 const fmt = (n) => "$" + Number(n).toFixed(4);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function api(path, opts) {
-  const res = await fetch(path, opts || {});
-  return await res.json();
+  let res;
+  try { res = await fetch(path, opts || {}); }
+  catch (e) { showErr("Network error: " + e); throw e; }
+  let data;
+  try { data = await res.json(); }
+  catch (e) { showErr("Unexpected response from the server."); throw e; }
+  if (data && data.error && !res.ok) showErr(data.error);
+  return data;
 }
 async function post(path, body) {
   return await api(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
 }
+function showErr(msg) {
+  const box = $("#errbox");
+  if (!msg) { box.style.display = "none"; box.textContent = ""; return; }
+  box.style.display = "block"; box.textContent = msg;
+}
+function setBusy(btn, busy, label) {
+  if (!btn) return;
+  btn.disabled = busy;
+  btn.innerHTML = busy ? '<span class="spinner"></span> ' + (label || "Loading…") : (btn.dataset.label || btn.textContent);
+}
+document.querySelectorAll("button.go, button.secondary").forEach(b => { b.dataset.label = b.textContent; });
 function showTab(name) {
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
+  showErr();
+  if (name === "home") loadHome();
+  if (name === "feed") loadFeed();
+  if (name === "ideas") loadIdeas();
+  if (name === "goals") loadGoals();
   if (name === "budget") loadBudget();
   if (name === "memory") loadFiles();
   if (name === "chat") loadChats();
@@ -330,19 +444,138 @@ function showTab(name) {
   if (name === "settings") loadSettingsTab();
 }
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", (e) => { e.preventDefault(); showTab(b.dataset.go); }));
 
 async function refreshHeader() {
-  const b = await api("/api/budget");
+  let b;
+  try { b = await api("/api/budget"); }
+  catch (e) { return {mode: "unknown", spent: 0, hard_stop: 0, readonly: false, terse: false}; }
   $("#mode-tag").textContent = "mode: " + b.mode;
   $("#mode-tag").className = "tag mode " + (b.mode === "readonly" ? "readonly" : b.mode === "terse" ? "terse" : "");
   $("#spend-tag").textContent = "spent " + fmt(b.spent) + " of " + fmt(b.hard_stop);
   const banner = $("#banner");
   if (b.readonly) {
     banner.style.display = "block";
-    banner.textContent = "Read-only mode: the budget cap is reached, so model calls are paused. Memory and the budget page still work. Chat will show the friendly refusal message.";
+    banner.textContent = "Read-only mode — 100% of the budget is spent, so model calls are paused. Memory, reminders, and the budget page still work; chat will show the friendly refusal message.";
+  } else if (b.terse) {
+    banner.style.display = "block";
+    banner.textContent = "Terse mode — 80% of the budget is spent, so answers are short. Reset the ledger from the Budget tab to keep going.";
   } else banner.style.display = "none";
   return b;
 }
+
+/* ---- home / feed / ideas / goals (M4) ---- */
+async function loadHome() {
+  const box = $("#home-briefing");
+  box.innerHTML = '<span class="loading"><span class="spinner"></span> Loading today…</span>';
+  let d;
+  try { d = await api("/api/home"); }
+  catch (e) { box.innerHTML = ""; return; }
+  box.textContent = (d.briefing && d.briefing.text) || "A quiet household day.";
+  const today = $("#home-today");
+  const due = d.due_now || d.due_today || [];
+  today.innerHTML = due.length
+    ? due.map(i => `<div>• ${esc(i.title)} <span class="small">${esc(i.kind)}</span></div>`).join("")
+    : '<div class="empty">Nothing due — enjoy the quiet.</div>';
+  $("#home-approvals").innerHTML = d.approvals && d.approvals.pending_count
+    ? `${d.approvals.pending_count} waiting in the <a href="#" data-go="inbox">Inbox</a>`
+    : '<div class="empty">No approvals waiting.</div>';
+  $("#home-feed").innerHTML = (d.feed || []).length
+    ? d.feed.slice(0, 3).map(f => `<div>• ${esc(f.title)}</div>`).join("")
+    : '<div class="empty">No feed yet — generate one in the Feed tab.</div>';
+  $("#home-goals").innerHTML = (d.goals || []).length
+    ? d.goals.map(g => `<div>• ${esc(g.title)} — ${g.progress}%</div><div class="goalbar"><div style="width:${g.progress}%"></div></div>`).join("")
+    : '<div class="empty">No goals yet.</div>';
+  const b = d.budget || {};
+  const pct = b.hard_stop ? Math.min(100, 100 * b.spent / b.hard_stop).toFixed(1) : "0";
+  $("#home-budget").innerHTML =
+    `<div>${fmt(b.spent || 0)} spent · ${fmt(b.remaining || 0)} left · mode ${esc(b.mode || "")}</div>` +
+    `<div class="bar"><div style="width:${pct}%"></div></div>` +
+    `<div class="small">Runway: ${b.projected_days != null ? Math.round(b.projected_days) + " days" : "—"} · Cache ${Number(b.cache_hit_pct || 0).toFixed(0)}%</div>`;
+  document.querySelectorAll("#tab-home [data-go]").forEach(el => el.addEventListener("click", (e) => { e.preventDefault(); showTab(el.dataset.go); }));
+}
+async function loadFeed() {
+  const d = await api("/api/feed");
+  const box = $("#feed-list"); box.innerHTML = "";
+  const items = d.items || [];
+  if (!items.length) { box.innerHTML = '<div class="empty">No feed yet — tap Generate to build today’s digest.</div>'; return; }
+  items.forEach(f => {
+    const div = document.createElement("div");
+    div.innerHTML = `<strong>${esc(f.title)}</strong> <span class="pill">${esc(f.source)}</span><br><span class="small">${esc(f.body || "")}</span>`;
+    box.appendChild(div);
+  });
+  $("#feed-meta").textContent = items.length + " items";
+}
+$("#feed-gen").addEventListener("click", async (e) => {
+  const btn = e.currentTarget; setBusy(btn, true, "Generating…");
+  try { await post("/api/feed/generate"); await loadFeed(); }
+  finally { setBusy(btn, false); }
+});
+async function loadIdeas(btn) {
+  const d = await api("/api/ideas");
+  const box = $("#idea-list"); box.innerHTML = "";
+  const open = (d.ideas || []).filter(i => i.status === "open");
+  const done = (d.ideas || []).filter(i => i.status !== "open");
+  if (!open.length && !done.length) { box.innerHTML = '<div class="empty">No ideas yet — the agent will suggest some from memory.</div>'; return; }
+  if (!open.length) box.innerHTML = '<div class="empty">No open ideas — later ones appear below.</div>';
+  open.forEach(i => {
+    const div = document.createElement("div");
+    div.innerHTML = `<strong>${esc(i.title)}</strong> <span class="pill">${esc(i.kind)}</span><br>${esc(i.body || "")}`;
+    const actions = document.createElement("div"); actions.className = "actions";
+    const ok = document.createElement("button"); ok.className = "go"; ok.textContent = "Accept";
+    ok.addEventListener("click", async () => { const r = await post(`/api/ideas/${i.id}/accept`); if (r.error) showErr(r.error); loadIdeas(); refreshHeader(); });
+    const no = document.createElement("button"); no.className = "secondary"; no.textContent = "Dismiss";
+    no.addEventListener("click", async () => { await post(`/api/ideas/${i.id}/dismiss`); loadIdeas(); });
+    actions.append(ok, no); div.appendChild(actions);
+    box.appendChild(div);
+  });
+  done.forEach(i => {
+    const div = document.createElement("div"); div.className = "small";
+    div.textContent = `${i.status === "accepted" ? "✓" : "✕"} ${i.title}`;
+    box.appendChild(div);
+  });
+}
+$("#idea-add").addEventListener("click", async () => {
+  const title = $("#idea-title").value.trim(); if (!title) return;
+  const r = await post("/api/ideas", {title, body: $("#idea-body").value.trim(), kind: $("#idea-kind").value, payload: {title}});
+  if (r.error) { showErr(r.error); return; }
+  $("#idea-title").value = ""; $("#idea-body").value = ""; loadIdeas();
+});
+async function loadGoals() {
+  const d = await api("/api/goals");
+  const box = $("#goal-list"); box.innerHTML = "";
+  const goals = d.goals || [];
+  if (!goals.length) { box.innerHTML = '<div class="empty">No goals yet — set one below.</div>'; return; }
+  goals.forEach(g => {
+    const div = document.createElement("div");
+    div.innerHTML = `<strong>${esc(g.title)}</strong> — ${g.progress}% <span class="pill">${esc(g.status)}</span>` +
+      `<div class="goalbar"><div style="width:${g.progress}%"></div></div>`;
+    (g.milestones || []).forEach(m => {
+      const row = document.createElement("div");
+      row.innerHTML = `${m.done ? "✓" : "○"} ${esc(m.title)} `;
+      const b = document.createElement("button");
+      b.className = "secondary"; b.textContent = m.done ? "Reopen" : "Done";
+      b.addEventListener("click", async () => {
+        if (m.done) await post(`/api/goals/${g.id}/milestones/${m.id}/reopen`);
+        else await post(`/api/goals/${g.id}/milestones/${m.id}/done`);
+        loadGoals();
+      });
+      row.appendChild(b); div.appendChild(row);
+    });
+    const addRow = document.createElement("div"); addRow.className = "row";
+    const inp = document.createElement("input"); inp.type = "text"; inp.placeholder = "Milestone…";
+    const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Add";
+    btn.addEventListener("click", async () => { if (!inp.value.trim()) return; await post(`/api/goals/${g.id}/milestones`, {title: inp.value.trim()}); loadGoals(); });
+    addRow.append(inp, btn); div.appendChild(addRow);
+    box.appendChild(div);
+  });
+}
+$("#goal-add").addEventListener("click", async () => {
+  const title = $("#goal-title").value.trim(); if (!title) return;
+  const r = await post("/api/goals", {title, description: $("#goal-desc").value.trim(), progress: 0});
+  if (r.error) { showErr(r.error); return; }
+  $("#goal-title").value = ""; $("#goal-desc").value = ""; loadGoals();
+});
 
 /* ---- chats ---- */
 let currentChat = null;
@@ -804,6 +1037,11 @@ $("#file-search-btn").addEventListener("click", async () => {
 
 /* ---- settings / connectors (M3) ---- */
 async function loadSettingsTab() {
+  const b = await refreshHeader();
+  $("#set-budget").innerHTML =
+    `<div>${fmt(b.spent)} spent · ${fmt(b.remaining)} left · mode ${esc(b.mode)}</div>` +
+    `<div class="bar"><div class="${b.readonly ? "full" : b.terse ? "warn" : ""}" style="width:${b.hard_stop ? Math.min(100, 100 * b.spent / b.hard_stop) : 0}%"></div></div>` +
+    `<div class="small">Hard stop ${fmt(b.hard_stop)} · Product cap ${fmt(b.abs_cap)} · Today ${fmt(b.today_spent)} / ${fmt(b.daily_cap)}</div>`;
   const d = await api("/api/connectors");
   const box = $("#conn-list"); box.innerHTML = "";
   (d.connectors || []).forEach(c => {
@@ -814,9 +1052,17 @@ async function loadSettingsTab() {
     box.appendChild(div);
   });
 }
+$("#set-consol").addEventListener("click", async (e) => {
+  const btn = e.currentTarget, msg = $("#set-consol-msg");
+  setBusy(btn, true, "Reviewing…"); msg.textContent = "";
+  try {
+    const r = await post("/api/memory/consolidation/run");
+    msg.textContent = r.error ? r.error : `Proposed ${(r.approval_ids || []).length} edit(s) as approvals — review them in the Inbox.`;
+  } finally { setBusy(btn, false); }
+});
 
 refreshHeader();
-loadChats();
+showTab("home");
 </script>
 </body>
 </html>
