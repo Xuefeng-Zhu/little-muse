@@ -247,15 +247,14 @@ TOOLS = [
     {
         "type": "function",
         "name": "avatar_update",
-        "description": "Change the app avatar's character, hood/accent color, or display name. Character is one of boone, cactus, dino, cat, bot, cloud. Omit fields you do not want to change. No approval needed; it only changes the app's own look.",
+        "description": "Change the app avatar's character or display name. Character is one of boone, cactus, dino, cat, bot, cloud. Omit fields you do not want to change. No approval needed; it only changes the app's own look.",
         "parameters": {
             "type": "object",
             "properties": {
                 "character": {"type": ["string", "null"]},
-                "color": {"type": ["string", "null"]},
                 "name": {"type": ["string", "null"]},
             },
-            "required": ["character", "color", "name"],
+            "required": ["character", "name"],
             "additionalProperties": False,
         },
         "strict": True,
@@ -456,6 +455,7 @@ def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None
             if avatar_store is None:
                 return "Error updating avatar: avatar settings are not available."
             try:
+                # `color` is accepted and ignored for compatibility.
                 updated = avatar_store.update(
                     character=args.get("character"),
                     color=args.get("color"),
@@ -466,8 +466,6 @@ def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None
             bits = []
             if args.get("character"):
                 bits.append(f"character is now {updated['character']}")
-            if args.get("color"):
-                bits.append(f"hood color is now {updated['color']}")
             if args.get("name"):
                 bits.append(f"name is now {updated['name']!r}")
             return ("Avatar updated: " + ", ".join(bits) + ".") if bits else "Avatar unchanged."

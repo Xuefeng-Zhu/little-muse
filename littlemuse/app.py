@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 from pydantic import BaseModel
 
 from .agent import handle_chat, run_turn_stream
-from .avatar import AvatarStore
+from .avatar import AVATAR_FRAMES, CHARACTERS, AvatarStore
 from .approvals import ApprovalStore
 from .artifacts import ArtifactStore, generate_outline
 from .briefing import BriefingStore
@@ -373,14 +373,14 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
 
     @app.get("/static/avatars/{frame}")
     def avatar_frame(frame: str):
-        if frame not in (
-            "boone-idle-128.webp", "boone-idle-384.webp",
-            "boone-thinking-128.webp", "boone-thinking-384.webp",
-            "boone-working-128.webp", "boone-working-384.webp",
-            "boone-happy-128.webp", "boone-happy-384.webp",
-        ):
+        allowed = {
+            f"{c}-{f}-{w}.webp"
+            for c in CHARACTERS for f in AVATAR_FRAMES for w in (128, 384)
+        }
+        name = Path(frame).name
+        if name not in allowed:
             raise HTTPException(status_code=404, detail="not found")
-        return FileResponse(str(STATIC_DIR / "avatars" / frame), media_type="image/webp")
+        return FileResponse(str(STATIC_DIR / "avatars" / name), media_type="image/webp")
 
     @app.get("/api/profile/avatar")
     def avatar_get():

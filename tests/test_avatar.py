@@ -26,8 +26,9 @@ def test_get_default(app_client):
 def test_put_validates(app_client):
     bad_char = app_client.put("/api/profile/avatar", json={"character": "dragon"})
     assert bad_char.status_code == 400
-    bad_color = app_client.put("/api/profile/avatar", json={"color": "#123456"})
-    assert bad_color.status_code == 400
+    # color is accepted and ignored for compatibility (illustrated frames).
+    ignored = app_client.put("/api/profile/avatar", json={"color": "#123456"})
+    assert ignored.status_code == 200
     bad_name = app_client.put("/api/profile/avatar", json={"name": "   "})
     assert bad_name.status_code == 400
     long_name = app_client.put("/api/profile/avatar", json={"name": "x" * 41})
@@ -42,7 +43,6 @@ def test_put_validates(app_client):
     assert ok.status_code == 200
     d = ok.json()
     assert d["character"] == "dino"
-    assert d["color"] == "#A8E6CF"
     assert d["name"] == "Rex"
     # persists across GET
     assert app_client.get("/api/profile/avatar").json()["name"] == "Rex"
@@ -112,3 +112,42 @@ def test_put_survives_new_store_instance(settings):
     s1.update(character="cat", name="Mia-helper")
     s2 = AvatarStore(settings.db_path, settings.data_dir)
     assert s2.get()["character"] == "cat"
+
+
+def test_phrase_mapping(settings):
+    store = AvatarStore(settings.db_path, settings.data_dir)
+    store.ensure()
+    for phrase, expected in [
+        ("teal dinosaur", "dino"),
+        ("robot", "bot"),
+        ("kitty", "cat"),
+        ("plant", "cactus"),
+        ("cactus", "cactus"),
+        ("cloud", "cloud"),
+        ("boone", "boone"),
+    ]:
+        store.update(character=phrase)
+        assert store.get()["character"] == expected
+
+
+def test_migration_of_legacy_values(settings):
+    import sqlite3
+
+    store = AvatarStore(settings.db_path, settings.data_dir)
+    store.ensure()
+    store.update(character="boone")
+    conn = sqlite3.connect(str(settings.db_path))
+    conn.execute(
+        "UPDATE avatar_profile SET character = ? WHERE id = 1", ("dinosaur",)
+    )
+    conn.commit()
+    conn.close()
+    # get() migrates legacy alias values to the nearest illustrated id.
+    assert store.get()["character"] == "dino"
+    conn = sqlite3.connect(str(settings.db_path))
+    conn.execute(
+        "UPDATE avatar_profile SET character = ? WHERE id = 1", ("something-old",)
+    )
+    conn.commit()
+    conn.close()
+    assert store.get()["character"] == "boone"

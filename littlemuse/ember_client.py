@@ -973,39 +973,9 @@ class MockEmber:
         """Parse 'change your avatar to a teal dinosaur named Rex' mocks."""
         import re
 
-        from .avatar import CHARACTERS, COLORS
+        from .avatar import map_character_phrase
 
-        low = raw.lower()
-        character = None
-        for c in CHARACTERS:
-            if c in low:
-                character = c
-                break
-        if character is None:
-            # Friendly aliases: 'dinosaur' -> dino, 'robot' -> bot, etc.
-            for alias, c in (
-                ("dinosaur", "dino"), ("robot", "bot"), ("cat", "cat"),
-                ("cactus", "cactus"), ("cloud", "cloud"),
-            ):
-                if alias in low:
-                    character = c
-                    break
-        color = None
-        # teal -> closest of the six; brand names -> exact hex.
-        if "teal" in low:
-            color = "#A8D8EA"
-        elif "pink" in low:
-            color = "#FFC4D6"
-        elif "mint" in low or "green" in low:
-            color = "#A8E6CF"
-        elif "sky" in low or "blue" in low:
-            color = "#A8D8EA"
-        elif "lavender" in low or "purple" in low:
-            color = "#D5B8E8"
-        elif "peach" in low or "orange" in low:
-            color = "#FFD9B3"
-        elif "cream" in low or "yellow" in low:
-            color = "#FFF3D6"
+        character = map_character_phrase(raw)
         name = None
         m = re.search(r"named\s+([A-Za-z0-9 _'-]{1,40})", raw, re.I)
         if m:
@@ -1014,7 +984,7 @@ class MockEmber:
                 name = name[:40]
             else:
                 name = None
-        return {"character": character, "color": color, "name": name}
+        return {"character": character, "name": name}
 
     @staticmethod
     def _describe_image(user: str) -> str:

@@ -1,7 +1,11 @@
 """Avatar profile: persisted choice for the flat illustrated avatar.
 
-Stores one row: kind (svg|photo), character, hood accent color, display name,
+Stores one row: kind (svg|photo), character, display name,
 and the uploaded photo path under data/profile/. Pure local, no model cost.
+
+Every built-in character renders from illustrated frames in
+littlemuse/static/avatars/{character}-{frame}-{128,384}.webp with fixed
+colors, so there is no color parameter (accepted and ignored for compat).
 """
 from __future__ import annotations
 
@@ -10,8 +14,43 @@ import sqlite3
 from pathlib import Path
 
 CHARACTERS = ("boone", "cactus", "dino", "cat", "bot", "cloud")
-# Hood / accent colors offered in the picker (hex). Boone default is cream.
+AVATAR_FRAMES = ("idle", "thinking", "working", "happy")
+# Deprecated hood/accent colors, kept only so the stored column and any
+# pending `color` argument keep parsing. Illustrated frames have fixed colors.
 COLORS = ("#FFF3D6", "#FFC4D6", "#A8E6CF", "#A8D8EA", "#D5B8E8", "#FFD9B3")
+# Ordered longest-first so "cactus" wins over "cat" and "dinosaur" over "dino".
+CHARACTER_ALIASES = (
+    ("dinosaur", "dino"),
+    ("robot", "bot"),
+    ("kitty", "cat"),
+    ("cactus", "cactus"),
+    ("plant", "cactus"),
+    ("cloud", "cloud"),
+    ("boone", "boone"),
+    ("dino", "dino"),
+    ("cat", "cat"),
+    ("bot", "bot"),
+)
+
+
+def map_character_phrase(value: str | None) -> str | None:
+    """Map free text like 'teal dinosaur' or 'kitty' to a character id."""
+    if value is None:
+        return None
+    low = str(value).strip().lower()
+    if not low:
+        return None
+    if low in CHARACTERS:
+        return low
+    for alias, candidate in CHARACTER_ALIASES:
+        if alias in low:
+            return candidate
+    return None
+
+
+def normalize_character(value: str | None) -> str:
+    """Nearest illustrated id for a stored/legacy value (boone fallback)."""
+    return map_character_phrase(value) or "boone"
 DEFAULT_NAME = "Little Muse"
 MAX_NAME = 40
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
@@ -65,8 +104,18 @@ class AvatarStore:
 
     def ensure(self) -> None:
         self.profile_dir.mkdir(parents=True, exist_ok=True)
-        with self._conn():
-            pass
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT character FROM avatar_profile WHERE id = 1"
+            ).fetchone()
+            if row is not None:
+                migrated = normalize_character(row["character"])
+                if migrated != row["character"]:
+                    conn.execute(
+                        "UPDATE avatar_profile SET character = ? WHERE id = 1",
+                        (migrated,),
+                    )
+            conn.commit()
 
     def get(self) -> dict:
         with self._conn() as conn:
@@ -79,26 +128,29 @@ class AvatarStore:
                     "name": DEFAULT_NAME, "photo": None,
                 }
             data = {k: row[k] for k in row.keys()}
+            migrated = normalize_character(data.get("character"))
+            if migrated != data.get("character"):
+                data["character"] = migrated
+                conn.execute(
+                    "UPDATE avatar_profile SET character = ? WHERE id = 1",
+                    (migrated,),
+                )
+                conn.commit()
             if data.get("photo") or (data.get("kind") == "photo" and self.photo_path() is not None):
                 data["photo"] = "/api/profile/avatar/photo"
             return data
 
-    def update(self, character=None, color=None, name=None, kind=None) -> dict:
+    def update(self, character=None, color=None, name=None, kind=None, **_ignored) -> dict:
+        # `color` is accepted and ignored — illustrated frames have fixed colors.
+        del color, _ignored
         current = self.get()
         if character is not None:
-            character = str(character).strip().lower()
-            if character not in CHARACTERS:
+            mapped = map_character_phrase(character)
+            if mapped is None:
                 raise ValueError(
                     f"unknown character {character!r}; must be one of {', '.join(CHARACTERS)}"
                 )
-            current["character"] = character
-        if color is not None:
-            color = str(color).strip()
-            if color not in COLORS:
-                raise ValueError(
-                    f"unknown color {color!r}; must be one of {', '.join(COLORS)}"
-                )
-            current["color"] = color
+            current["character"] = mapped
         if name is not None:
             name = str(name).strip()
             if not name:
