@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from littlemuse import gateway
 from littlemuse.app import create_app
 from littlemuse.approvals import ApprovalStore
 from littlemuse.artifacts import ArtifactStore
@@ -21,6 +22,14 @@ from littlemuse.memory import MemoryStore, ensure_seed
 from littlemuse.scheduler import SchedulerStore
 from littlemuse.skills import SkillStore
 from littlemuse.timeline import TimelineStore
+
+
+@pytest.fixture(autouse=True)
+def _offline_gateway():
+    """No network in tests: seed the Fly gateway cache empty (fresh)."""
+    gateway.set_cache({})
+    yield
+    gateway.set_cache({})
 
 
 @pytest.fixture

@@ -9,7 +9,9 @@ imports. Defaults encode the product budget rule:
 - per-turn cap:                              $0.01
 - per-day soft cap:                          $1.00
 - buckets: dev $2, demo $5, sim = hard stop
-- provider: mock unless LITTLEMUSE_PROVIDER is set or a META_API_KEY exists
+- provider: "auto" (new default) unless LITTLEMUSE_PROVIDER is set; "auto"
+  resolves at runtime (Fly gateway Meta connector if discovered, else a real
+  META_API_KEY, else mock). Explicit: gateway | real | mock
 """
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ class Settings:
     skills_dir: Path = Path("data/skills")
     files_dir: Path = Path("data/files")
     artifacts_dir: Path = Path("data/artifacts")
-    provider: str = "mock"  # "real" | "mock"
+    provider: str = "auto"  # "auto" | "gateway" | "real" | "mock"
     base_url: str = BASE_URL
     model: str = MODEL
     abs_cap: float = 10.0
@@ -68,9 +70,7 @@ class Settings:
             return default if val in (None, "") else val
 
         data_dir = Path(s("LITTLEMUSE_DATA_DIR", "data"))
-        provider = s("LITTLEMUSE_PROVIDER", "")
-        if not provider:
-            provider = "real" if env.get("META_API_KEY") else "mock"
+        provider = (s("LITTLEMUSE_PROVIDER", "") or "auto").strip().lower()
         bucket_caps = {
             "dev": f("LITTLEMUSE_BUCKET_DEV_CAP", 2.0),
             "demo": f("LITTLEMUSE_BUCKET_DEMO_CAP", 5.0),

@@ -370,15 +370,175 @@ def _last_user_text(messages) -> str:
     return _text_of(messages)
 
 
-class EmberProvider:
-    """Real provider: muse-ember-1.0 on the OpenAI-compatible Responses API."""
+def _is_routing_error(exc: BaseException) -> bool:
+    """True for a 403/404 routing failure (gateway Responses rejections)."""
+    code = getattr(exc, "status_code", None)
+    if code in (403, 404):
+        return True
+    resp = getattr(exc, "response", None)
+    if resp is not None and getattr(resp, "status_code", None) in (403, 404):
+        return True
+    text = f"{type(exc).__name__}: {exc}"
+    return "403" in text or "404" in text
 
-    def __init__(self, api_key: str, base_url: str = BASE_URL, model: str = MODEL):
+
+class EmberProvider:
+    """Real provider: muse-ember-1.0 on the OpenAI-compatible Responses API.
+
+    Direct (``via_gateway=False``): base ``https://api.meta.ai/v1`` with the
+    real ``META_API_KEY``. Gateway (``via_gateway=True``): base is the Sprites
+    gateway Meta connector plus ``/v1`` and the key is a dummy string (the
+    gateway ignores/strips auth and injects credentials).
+    """
+
+    def __init__(self, api_key: str, base_url: str = BASE_URL, model: str = MODEL,
+                 via_gateway: bool = False):
         if not api_key:
             raise RuntimeError("META_API_KEY is required for the real provider")
         self.api_key = api_key
         self.base_url = base_url
         self.model = model
+        self.via_gateway = via_gateway
+        self.last_fallback: str | None = None
+        self.fallbacks: list[str] = []
+
+    def _note_fallback(self, detail: str) -> None:
+        self.last_fallback = detail
+        self.fallbacks.append(detail)
+
+    # -- Chat Completions fallback (gateway Responses 403/404) ------------------
+    @staticmethod
+    def _chat_tools(tools):
+        """Responses-style function tools -> Chat Completions shape."""
+        out = []
+        for t in (tools or []):
+            if isinstance(t, dict) and t.get("type") == "function" and "function" not in t:
+                out.append({
+                    "type": "function",
+                    "function": {
+                        "name": t.get("name", ""),
+                        "description": t.get("description", ""),
+                        "parameters": t.get("parameters", {"type": "object", "properties": {}}),
+                    },
+                })
+            elif isinstance(t, dict):
+                out.append(t)
+        return out or None
+
+    def _chat_create(self, *, model, messages, max_output_tokens, tools=None,
+                     json_schema=None):
+        """One Chat Completions call; returns a ProviderResult."""
+        from openai import OpenAI
+
+        client = OpenAI(base_url=self.base_url, api_key=self.api_key)
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_output_tokens,
+        }
+        chat_tools = self._chat_tools(tools)
+        if chat_tools:
+            kwargs["tools"] = chat_tools
+        if json_schema is not None:
+            kwargs["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "littlemuse_structured",
+                    "schema": json_schema,
+                    "strict": True,
+                },
+            }
+        resp = client.chat.completions.create(**kwargs)
+        choice = (getattr(resp, "choices", []) or [None])[0]
+        msg = getattr(choice, "message", None) if choice else None
+        text = (getattr(msg, "content", "") or "") if msg else ""
+        tool_calls = []
+        for tc in (getattr(msg, "tool_calls", None) or []):
+            fn = getattr(tc, "function", None)
+            try:
+                args = json.loads(getattr(fn, "arguments", "") or "{}")
+            except (ValueError, TypeError):
+                args = {}
+            tool_calls.append({
+                "call_id": getattr(tc, "id", "") or "",
+                "name": getattr(fn, "name", "") or "",
+                "arguments": args,
+            })
+        usage_obj = getattr(resp, "usage", None)
+        inp = int(getattr(usage_obj, "prompt_tokens", 0) or 0)
+        out = int(getattr(usage_obj, "completion_tokens", 0) or 0)
+        cached = int(getattr(usage_obj, "prompt_tokens_details", None) and
+                     (getattr(usage_obj.prompt_tokens_details, "cached_tokens", 0) or 0) or 0)
+        reasoning = int(getattr(usage_obj, "completion_tokens_details", None) and
+                        (getattr(usage_obj.completion_tokens_details, "reasoning_tokens", 0) or 0) or 0)
+        return ProviderResult(text=text, tool_calls=tool_calls, usage={
+            "input_tokens": inp or estimate_tokens(messages),
+            "cached_tokens": cached,
+            "output_tokens": out or max(1, (len(text) + 3) // 4),
+            "reasoning_tokens": reasoning,
+        })
+
+    def _chat_stream_create(self, *, model, messages, max_output_tokens, tools=None):
+        """Chat Completions stream; yields deltas, returns ProviderResult."""
+        from openai import OpenAI
+
+        client = OpenAI(base_url=self.base_url, api_key=self.api_key)
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_output_tokens,
+            "stream": True,
+        }
+        chat_tools = self._chat_tools(tools)
+        if chat_tools:
+            kwargs["tools"] = chat_tools
+        stream = client.chat.completions.create(**kwargs)
+        parts: list[str] = []
+        tool_calls: list = []
+        usage: dict | None = None
+        pending: dict = {}
+        for chunk in stream:
+            ch_choices = getattr(chunk, "choices", []) or []
+            if not ch_choices:
+                continue
+            delta = getattr(ch_choices[0], "delta", None)
+            if delta is None:
+                continue
+            piece = getattr(delta, "content", "") or ""
+            if piece:
+                parts.append(piece)
+                yield piece
+            for tc in (getattr(delta, "tool_calls", None) or []):
+                idx = getattr(tc, "index", 0) or 0
+                slot = pending.setdefault(idx, {"call_id": "", "name": "", "args": ""})
+                if getattr(tc, "id", None):
+                    slot["call_id"] = tc.id
+                fn = getattr(tc, "function", None)
+                if fn is not None:
+                    if getattr(fn, "name", None):
+                        slot["name"] = fn.name
+                    slot["args"] += getattr(fn, "arguments", "") or ""
+            u = getattr(chunk, "usage", None)
+            if u is not None:
+                usage = {
+                    "input_tokens": int(getattr(u, "prompt_tokens", 0) or 0),
+                    "cached_tokens": 0,
+                    "output_tokens": int(getattr(u, "completion_tokens", 0) or 0),
+                    "reasoning_tokens": 0,
+                }
+        for idx in sorted(pending):
+            slot = pending[idx]
+            try:
+                args = json.loads(slot["args"] or "{}")
+            except (ValueError, TypeError):
+                args = {}
+            tool_calls.append({"call_id": slot["call_id"], "name": slot["name"],
+                               "arguments": args})
+        if usage is None:
+            text = "".join(parts)
+            usage = {"input_tokens": estimate_tokens(messages), "cached_tokens": 0,
+                     "output_tokens": max(1, (len(text) + 3) // 4), "reasoning_tokens": 0}
+        return ProviderResult(text="".join(parts), tool_calls=tool_calls, usage=usage)
 
     def create(self, *, model, messages, effort, max_output_tokens, tools=None,
                prompt_cache_key=None, prompt_cache_retention=None, json_schema=None):
@@ -404,7 +564,16 @@ class EmberProvider:
                     "strict": True,
                 }
             }
-        resp = client.responses.create(**kwargs)
+        try:
+            resp = client.responses.create(**kwargs)
+        except Exception as exc:
+            # Gateway Responses 403/404: fall back to Chat Completions once.
+            if not (self.via_gateway and _is_routing_error(exc)):
+                raise
+            self._note_fallback(f"responses {getattr(exc, 'status_code', '?')} -> chat completions")
+            return self._chat_create(model=model, messages=messages,
+                                     max_output_tokens=max_output_tokens,
+                                     tools=tools, json_schema=json_schema)
         text = getattr(resp, "output_text", "") or ""
         tool_calls = []
         for item in getattr(resp, "output", []) or []:
@@ -468,7 +637,16 @@ class EmberProvider:
                     "strict": True,
                 }
             }
-        stream = client.responses.create(**kwargs)
+        try:
+            stream = client.responses.create(**kwargs)
+        except Exception as exc:
+            # Gateway Responses 403/404: fall back to Chat Completions stream.
+            if not (self.via_gateway and _is_routing_error(exc)):
+                raise
+            self._note_fallback(f"responses {getattr(exc, 'status_code', '?')} -> chat completions")
+            return (yield from self._chat_stream_create(
+                model=model, messages=messages,
+                max_output_tokens=max_output_tokens, tools=tools))
         parts: list[str] = []
         usage: dict | None = None
         tool_calls: list = []
@@ -915,6 +1093,7 @@ class ChatResult:
     mode: str = "full"
     effort: str = "low"
     max_output_tokens: int = 0
+    api: str = "responses"  # "chat_completions" when the gateway fallback ran
 
 
 _turn_spent: contextvars.ContextVar = contextvars.ContextVar(
@@ -935,17 +1114,100 @@ def _chunked_result(result):
     return result
 
 
+PROVIDER_CHOICES = ("auto", "gateway", "real", "mock")
+GATEWAY_DUMMY_KEY = "sprites-gateway"  # gateway ignores/strips auth; SDK needs a key
+
+PROVIDER_DISPLAY = {
+    "gateway": "Muse Ember via Fly gateway",
+    "real": "Muse Ember (direct)",
+    "mock": "Mock (local fake)",
+}
+
+
+def resolve_provider_kind(settings, gateway_map: dict | None = None) -> str:
+    """Resolve LITTLEMUSE_PROVIDER to the actually-active kind.
+
+    ``auto`` (the default): Fly gateway Meta connector if discovered, else
+    the real API key if META_API_KEY is set, else mock. Never raises.
+    """
+    from . import gateway
+
+    requested = (getattr(settings, "provider", "auto") or "auto").strip().lower()
+    if requested not in PROVIDER_CHOICES:
+        return "mock"
+    if requested == "mock":
+        return "mock"
+    if requested == "real":
+        return "real"
+    mapping = gateway.peek() if gateway_map is None else gateway_map
+    if gateway.get_base_url("meta", mapping):
+        return "gateway"
+    if requested == "gateway":
+        # Explicit gateway without discovery: still report gateway; the
+        # provider build will raise a clear error when a call is attempted.
+        return "gateway"
+    return "real" if (os.environ.get("META_API_KEY") or "").strip() else "mock"
+
+
+def describe_provider(settings, gateway_map: dict | None = None) -> dict:
+    """Non-raising provider report for /api/health + Settings."""
+    from . import gateway
+
+    mapping = peek_map() if gateway_map is None else gateway_map
+    requested = (getattr(settings, "provider", "auto") or "auto").strip().lower()
+    kind = resolve_provider_kind(settings, mapping)
+    base = gateway.get_base_url("meta", mapping)
+    return {
+        "requested": requested,
+        "provider": kind,
+        "display": PROVIDER_DISPLAY.get(kind, kind),
+        "gateway_available": bool(base),
+        "gateway_base_url": base,
+        "model": getattr(settings, "model", MODEL),
+    }
+
+
+def peek_map() -> dict:
+    from . import gateway
+
+    return gateway.peek()
+
+
+def gateway_provider(settings) -> EmberProvider:
+    """EmberProvider over the Sprites gateway Meta connector (+/v1)."""
+    from . import gateway
+
+    base = gateway.get_base_url("meta")
+    if not base:
+        raise RuntimeError(
+            "Fly gateway Meta connector not discovered (LITTLEMUSE_PROVIDER="
+            "gateway requires running inside a Fly Sprite; /v1/gateway/list "
+            "returned no 'meta' connection). Use 'auto', 'real', or 'mock' "
+            "off-Sprite."
+        )
+    return EmberProvider(
+        api_key=GATEWAY_DUMMY_KEY,
+        base_url=base.rstrip("/") + "/v1",
+        model=settings.model,
+        via_gateway=True,
+    )
+
+
 def default_provider(settings):
-    if settings.provider == "mock":
+    kind = resolve_provider_kind(settings)
+    if kind == "mock":
         return MockEmber()
-    if settings.provider == "real":
+    if kind == "gateway":
+        return gateway_provider(settings)
+    if kind == "real":
         return EmberProvider(
             api_key=os.environ.get("META_API_KEY", ""),
             base_url=settings.base_url,
             model=settings.model,
         )
     raise RuntimeError(
-        f"Unknown LITTLEMUSE_PROVIDER {settings.provider!r}; use 'mock' or 'real'."
+        f"Unknown LITTLEMUSE_PROVIDER {settings.provider!r}; "
+        "use 'auto', 'gateway', 'real', or 'mock'."
     )
 
 
@@ -1008,7 +1270,9 @@ class EmberClient:
             "reasoning_tokens": tot["reasoning_tokens"],
             "projected_days": projected,
             "first_call_ts": first,
-            "provider": s.provider,
+            "provider": describe_provider(s)["provider"],
+            "provider_requested": s.provider,
+            "provider_display": describe_provider(s)["display"],
             "model": s.model,
         }
 
@@ -1298,11 +1562,16 @@ class EmberClient:
         reasoning = int(usage.get("reasoning_tokens", 0))
         cost, tier = price(inp, cached, out)
         cost += float(extra_fee or 0.0)  # e.g. web_search per-query fee
+        # Record a gateway Responses->Chat Completions fallback on the row.
+        fallback = getattr(getattr(self, "_provider", None), "last_fallback", None)
+        if fallback:
+            self._provider.last_fallback = None  # one row per fallback
         self._record(feature, bucket, "ok", inp, cached, out, reasoning, tier,
-                     cost, latency, None)
+                     cost, latency, fallback)
         if turn_spent is not None and _turn_spent.get() is not None:
             _turn_spent.set(turn_spent + cost)
         return ChatResult(
+            api="chat_completions" if fallback else "responses",
             text=result.text,
             tool_calls=result.tool_calls,
             usage={
