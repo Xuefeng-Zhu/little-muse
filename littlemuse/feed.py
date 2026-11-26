@@ -201,15 +201,11 @@ def parse_search_text(text: str, query: str) -> list[dict]:
     return items[:5]
 
 
-def exa_search_from_env(env=None):
-    """ExaSearch when EXA_API_KEY is set, else None (never a fake here)."""
-    env = os.environ if env is None else env
-    key = (env.get("EXA_API_KEY") or "").strip()
-    if not key:
-        return None
-    from .connectors import ExaSearch
+def exa_search_from_env(env=None, gateway_map=None):
+    """ExaSearch via Fly gateway discovery, else EXA_API_KEY, else None."""
+    from .connectors import exa_search_from_env as _from_env
 
-    return ExaSearch(api_key=key)
+    return _from_env(env, gateway_map)
 
 
 def get_or_generate_feed(feed: FeedStore, day: str | None = None, *,

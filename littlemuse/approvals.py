@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS outbox (
 KINDS = (
     "email_draft", "reminder", "task", "memory_write", "memory_remember",
     "page_share",
+    # Outward connector actions (all approval-gated; adapters via Fly gateway).
+    "pinecone_create_index", "box_upload_artifact", "browser_fetch",
+    "voice_call_token",
 )
 
 # Fictional demo mailbox for the Lin family (seed data only; not real mail).
@@ -288,7 +291,7 @@ class ApprovalStore:
 
     # -- execution (approved actions only) ------------------------------------
     def execute(self, approval: dict, scheduler, memory_store, mailer,
-                artifacts=None) -> str:
+                artifacts=None, connectors=None) -> str:
         """Run an approved action; returns a short receipt string."""
         kind = approval["kind"]
         payload = approval["payload"] or {}
@@ -333,4 +336,40 @@ class ApprovalStore:
             if updated is None:
                 raise ValueError("no artifact with that id")
             return f"Page #{updated['id']} is now public."
+        if kind == "pinecone_create_index":
+            adapter = (connectors or {}).get("pinecone")
+            if adapter is None:
+                raise ValueError("Pinecone is not connected")
+            created = adapter.create_index(str(payload.get("name") or "littlemuse"))
+            return f"Pinecone index {created.get('name', '')} created."
+        if kind == "box_upload_artifact":
+            adapter = (connectors or {}).get("box")
+            if adapter is None:
+                raise ValueError("Box is not connected")
+            if artifacts is None:
+                raise ValueError("artifact store is not available")
+            artifact = artifacts.get(int(payload.get("artifact_id", 0)))
+            if artifact is None:
+                raise ValueError("no artifact with that id")
+            path = artifacts.file_path(artifact)
+            if not path.is_file():
+                raise ValueError("artifact file is missing")
+            uploaded = adapter.upload(path.name, path.read_bytes())
+            return f"Uploaded {uploaded.get('name', path.name)} to Box."
+        if kind == "browser_fetch":
+            adapter = (connectors or {}).get("browserbase")
+            if adapter is None:
+                raise ValueError("Browserbase is not connected")
+            url = str(payload.get("url") or "").strip()
+            if not url:
+                raise ValueError("a URL is required")
+            page = adapter.fetch_page(url)
+            preview = str(page.get("content", ""))[:120].replace("\n", " ")
+            return f"Fetched {url}: {preview}"
+        if kind == "voice_call_token":
+            adapter = (connectors or {}).get("vocal_bridge")
+            if adapter is None:
+                raise ValueError("Vocal Bridge is not connected")
+            token = adapter.request_call_token()
+            return f"Call token requested (status {token.get('status', 'ok')})."
         raise ValueError(f"unknown approval kind {kind!r}")

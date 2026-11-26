@@ -23,13 +23,17 @@ from .artifacts import ArtifactStore, generate_outline
 from .briefing import BriefingStore
 from .chats import ChatStore, maybe_summarize
 from .config import Settings, get_settings
-from .connectors import box_files_from_env, connector_status, semantic_index_from_env
+from . import gateway
+from .connectors import (
+    agentmail_from_env, box_files_from_env, browserbase_from_env,
+    connector_status, semantic_index_from_env, vocal_bridge_from_env,
+)
 from .consolidation import (
     CONSOLIDATION_TITLE, ensure_consolidation_schedule, run_consolidation,
 )
 from .ember_client import (
-    BudgetRefused, EmberClient, Ledger, default_provider, estimate_cost,
-    estimate_tokens,
+    BudgetRefused, EmberClient, Ledger, default_provider, describe_provider,
+    estimate_cost, estimate_tokens,
 )
 from .feed import FeedStore, exa_search_from_env, get_or_generate_feed
 from .file_library import FileLibrary
@@ -334,10 +338,13 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
 
     @app.get("/api/health")
     def health():
+        report = describe_provider(settings)
         return {
             "ok": True,
             "model": settings.model,
-            "provider": settings.provider,
+            "provider": report["provider"],
+            "provider_display": report["display"],
+            "gateway_available": report["gateway_available"],
             "mode": client.mode(),
         }
 
@@ -667,7 +674,13 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         checkpoint = timeline.checkpoint(f"before approval #{approval_id}")
         try:
             receipt = approvals.execute(
-                approval, scheduler, store, mailer, artifacts=artifacts
+                approval, scheduler, store, mailer_from_env(), artifacts=artifacts,
+                connectors={
+                    "pinecone": semantic_index_from_env(),
+                    "box": box_files_from_env(),
+                    "browserbase": browserbase_from_env(),
+                    "vocal_bridge": vocal_bridge_from_env(),
+                },
             )
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
@@ -878,25 +891,145 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         return {"q": q, "results": hits,
                 "citations": [h["citation"] for h in hits]}
 
-    # -- connectors / settings (M3) ------------------------------------------------
+    # -- connectors / settings (M3 + Fly gateway) -------------------------------
     @app.get("/api/connectors")
     def connectors():
-        return {"connectors": connector_status()}
+        mapping = gateway.get_gateway_map()
+        return {
+            "connectors": connector_status(gateway_map=mapping),
+            "gateway": mapping,
+        }
+
+    @app.post("/api/connectors/refresh")
+    def connectors_refresh():
+        mapping = gateway.refresh()
+        return {
+            "connectors": connector_status(gateway_map=mapping),
+            "gateway": mapping,
+        }
+
+    _KEY_ENVS = {
+        "Box": "BOX_DEVELOPER_TOKEN", "Pinecone": "PINECONE_API_KEY",
+        "Browserbase": "BROWSERBASE_API_KEY",
+        "Vocal Bridge": "VOCAL_BRIDGE_API_KEY", "AgentMail": "AGENTMAIL_API_KEY",
+    }
+
+    def _off(name: str):
+        key = _KEY_ENVS.get(name, "API_KEY")
+        return JSONResponse(
+            {"error": f"{name} is off (set {key} or connect via the Fly gateway)"},
+            status_code=409,
+        )
+
+    @app.get("/api/pinecone")
+    def pinecone_status():
+        index = semantic_index_from_env()
+        if index is None:
+            return _off("Pinecone")
+        indexes = []
+        try:
+            indexes = index.list_indexes()
+        except Exception:
+            indexes = []
+        return {
+            "via_gateway": bool(getattr(index, "via_gateway", False)),
+            "indexes": indexes,
+            "index_exists": bool(indexes),
+            "message": "No index yet" if not indexes else
+                       f"{len(indexes)} index(es) connected",
+        }
+
+    @app.post("/api/pinecone/create-index")
+    def pinecone_create_index():
+        index = semantic_index_from_env()
+        if index is None:
+            return _off("Pinecone")
+        approval = approvals.propose(
+            "pinecone_create_index", "Create Pinecone index 'littlemuse'",
+            {"name": "littlemuse"},
+        )
+        timeline.log("approval", f"Proposed Pinecone index create #{approval['id']}",
+                     approval["id"])
+        return {"approval": approval, "created": False}
 
     @app.get("/api/box/files")
     def box_list():
         box = box_files_from_env()
         if box is None:
-            return JSONResponse({"error": "Box is off (set BOX_DEVELOPER_TOKEN)"},
-                                status_code=409)
-        return {"files": box.list_files()}
+            return _off("Box")
+        return {"files": box.list_files(), "via_gateway": bool(getattr(box, "via_gateway", False))}
+
+    @app.post("/api/box/upload-artifact/{artifact_id}")
+    def box_upload_artifact(artifact_id: int):
+        box = box_files_from_env()
+        if box is None:
+            return _off("Box")
+        item = artifacts.get(artifact_id)
+        if item is None:
+            return JSONResponse({"error": "artifact not found"}, status_code=404)
+        approval = approvals.propose(
+            "box_upload_artifact", f"Upload '{item['title']}' to Box",
+            {"artifact_id": artifact_id},
+        )
+        timeline.log("approval", f"Proposed Box upload for #{artifact_id}",
+                     approval["id"])
+        return {"approval": approval, "uploaded": False}
+
+    @app.get("/api/agentmail/inboxes")
+    def agentmail_inboxes():
+        adapter = agentmail_from_env()
+        if adapter is None:
+            return _off("AgentMail")
+        return {"inboxes": adapter.list_inboxes(),
+                "via_gateway": bool(getattr(adapter, "via_gateway", False))}
+
+    @app.get("/api/browserbase/session")
+    def browserbase_session():
+        browser = browserbase_from_env()
+        if browser is None:
+            return _off("Browserbase")
+        return browser.open_session()
+
+    @app.post("/api/browserbase/fetch")
+    def browserbase_fetch(body: ProposeRequest):
+        browser = browserbase_from_env()
+        if browser is None:
+            return _off("Browserbase")
+        url = str((body.payload or {}).get("url") or "").strip()
+        if not url:
+            return JSONResponse({"error": "a URL is required"}, status_code=400)
+        approval = approvals.propose(
+            "browser_fetch", f"Fetch {url} in a hosted browser", {"url": url},
+        )
+        timeline.log("approval", f"Proposed Browserbase fetch #{approval['id']}",
+                     approval["id"])
+        return {"approval": approval, "fetched": False}
+
+    @app.get("/api/vocal/status")
+    def vocal_status():
+        voice = vocal_bridge_from_env()
+        if voice is None:
+            return _off("Vocal Bridge")
+        return {**voice.status(),
+                "via_gateway": bool(getattr(voice, "via_gateway", False))}
+
+    @app.post("/api/vocal/call-token")
+    def vocal_call_token():
+        voice = vocal_bridge_from_env()
+        if voice is None:
+            return _off("Vocal Bridge")
+        approval = approvals.propose(
+            "voice_call_token", "Request a start-call token", {},
+        )
+        timeline.log("approval", f"Proposed start-call token #{approval['id']}",
+                     approval["id"])
+        return {"approval": approval, "requested": False}
 
     @app.post("/api/box/import/{file_id}")
     def box_import(file_id: str):
         box = box_files_from_env()
         if box is None:
-            return JSONResponse({"error": "Box is off (set BOX_DEVELOPER_TOKEN)"},
-                                status_code=409)
+            return _off("Box")
         try:
             name, data = box.download(file_id)
             saved = file_library.add_file(name, data)

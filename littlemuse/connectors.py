@@ -12,6 +12,12 @@ never includes key values — only on/off + key present yes/no.
 - Browserbase (BROWSERBASE_API_KEY): hosted browser sessions.
 - Vocal Bridge (VOCAL_BRIDGE_API_KEY): optional speech-to-text backend;
   voice dictation itself uses the browser's free Web Speech API.
+
+Gateway mode: when the Sprites gateway has discovered a connector, every
+adapter uses its gateway base URL with the provider path appended and NO
+auth header (the gateway injects credentials); when not discovered, the
+env key path below is used exactly as before. Factories take an optional
+``gateway_map`` (see :mod:`littlemuse.gateway`); tests pass fakes.
 """
 from __future__ import annotations
 
@@ -20,27 +26,54 @@ import os
 import struct
 
 
-def connector_status(env=None) -> list:
-    """[{name, enabled, key_env, key_present}] — keys never leave env."""
+CONNECTOR_KEY_ENVS = {
+    "pinecone": "PINECONE_API_KEY",
+    "box": "BOX_DEVELOPER_TOKEN",
+    "exa": "EXA_API_KEY",
+    "browserbase": "BROWSERBASE_API_KEY",
+    "vocal-bridge": "VOCAL_BRIDGE_API_KEY",
+    "agentmail": "AGENTMAIL_API_KEY",
+}
+
+
+def _gateway_map(gateway_map=None) -> dict:
+    if gateway_map is not None:
+        return gateway_map
+    from . import gateway
+
+    return gateway.peek()  # never fetches: peek only (tests stay offline)
+
+
+def _gw_base(name: str, gateway_map=None):
+    from . import gateway
+
+    return gateway.get_base_url(name, _gateway_map(gateway_map))
+
+
+def connector_status(env=None, gateway_map=None) -> list:
+    """[{name, enabled, key_env, key_present, via_gateway, gateway_base_url}]
+
+    ``enabled`` is the gateway discovery OR the env key. Keys never leave env.
+    """
     env = os.environ if env is None else env
 
     def present(name: str) -> bool:
         return bool((env.get(name) or "").strip())
 
-    return [
-        {"name": "pinecone", "enabled": present("PINECONE_API_KEY"),
-         "key_env": "PINECONE_API_KEY", "key_present": present("PINECONE_API_KEY")},
-        {"name": "box", "enabled": present("BOX_DEVELOPER_TOKEN"),
-         "key_env": "BOX_DEVELOPER_TOKEN", "key_present": present("BOX_DEVELOPER_TOKEN")},
-        {"name": "exa", "enabled": present("EXA_API_KEY"),
-         "key_env": "EXA_API_KEY", "key_present": present("EXA_API_KEY")},
-        {"name": "browserbase", "enabled": present("BROWSERBASE_API_KEY"),
-         "key_env": "BROWSERBASE_API_KEY", "key_present": present("BROWSERBASE_API_KEY")},
-        {"name": "vocal-bridge", "enabled": present("VOCAL_BRIDGE_API_KEY"),
-         "key_env": "VOCAL_BRIDGE_API_KEY", "key_present": present("VOCAL_BRIDGE_API_KEY")},
-        {"name": "agentmail", "enabled": present("AGENTMAIL_API_KEY"),
-         "key_env": "AGENTMAIL_API_KEY", "key_present": present("AGENTMAIL_API_KEY")},
-    ]
+    out = []
+    for name in ("pinecone", "box", "exa", "browserbase", "vocal-bridge", "agentmail"):
+        key_env = CONNECTOR_KEY_ENVS[name]
+        via = bool(_gw_base(name, gateway_map))
+        out.append({
+            "name": name,
+            "enabled": via or present(key_env),
+            "key_env": key_env,
+            "key_present": present(key_env),
+            "via_gateway": via,
+            "gateway_base_url": _gw_base(name, gateway_map),
+            "connected_via": "gateway" if via else ("key" if present(key_env) else None),
+        })
+    return out
 
 
 # --- Pinecone semantic index ----------------------------------------------------
@@ -70,9 +103,29 @@ def _fake_vector(text: str, dims: int = 16) -> list:
 class FakePineconeIndex(SemanticIndex):
     """In-memory fake: hashed vectors + cosine. Tests ONLY."""
 
+    via_gateway = False
+
     def __init__(self, dims: int = 16):
         self._dims = dims
         self._rows: dict[str, tuple[list, str]] = {}
+        self._indexes: list[dict] = []
+
+    def list_indexes(self) -> list:
+        return list(self._indexes)
+
+    def describe_index(self, name: str | None = None) -> dict:
+        for ix in self._indexes:
+            if ix["name"] == (name or "littlemuse"):
+                return ix
+        raise KeyError(name or "littlemuse")
+
+    def create_index(self, name: str | None = None) -> dict:
+        entry = {"name": name or "littlemuse", "dimension": 1536, "metric": "cosine"}
+        self._indexes.append(entry)
+        return entry
+
+    def index_exists(self, name: str | None = None) -> bool:
+        return any(ix["name"] == (name or "littlemuse") for ix in self._indexes)
 
     def upsert(self, chunk_id: str, text: str) -> None:
         self._rows[chunk_id] = (_fake_vector(text, self._dims), text)
@@ -96,23 +149,74 @@ class PineconeIndex(SemanticIndex):
     Sends chunk text to Pinecone's inference embed endpoint and queries the
     configured index. Kept minimal and lazy-importing httpx; tests must
     never construct this (they use FakePineconeIndex instead).
+
+    Gateway mode (``base_url`` set, no key): paths are appended to the
+    gateway base and no ``Api-Key`` header is sent.
     """
 
     INFERENCE_URL = "https://api.pinecone.io/v1/embed"
 
-    def __init__(self, api_key: str, index_name: str = "littlemuse"):
-        if not api_key:
-            raise RuntimeError("PINECONE_API_KEY is required for the Pinecone adapter")
-        self.api_key = api_key
+    def __init__(self, api_key: str = "", index_name: str = "littlemuse",
+                 base_url: str | None = None):
+        self.via_gateway = bool(base_url)
+        if base_url:
+            self.api_key = ""
+            self.base_url = base_url.rstrip("/")
+            self.embed_url = f"{self.base_url}/v1/embed"
+        else:
+            if not api_key:
+                raise RuntimeError("PINECONE_API_KEY is required for the Pinecone adapter")
+            self.api_key = api_key
+            self.base_url = "https://api.pinecone.io"
+            self.embed_url = self.INFERENCE_URL
         self.index_name = index_name
         self._vectors: dict[str, list] = {}
+
+    def _headers(self) -> dict:
+        h = {"Content-Type": "application/json"}
+        if self.api_key:
+            h["Api-Key"] = self.api_key
+        return h
+
+    def list_indexes(self) -> list:
+        import httpx
+
+        resp = httpx.get(f"{self.base_url}/indexes", headers=self._headers(),
+                         timeout=20.0)
+        resp.raise_for_status()
+        return resp.json().get("indexes", [])
+
+    def describe_index(self, name: str | None = None) -> dict:
+        import httpx
+
+        resp = httpx.get(f"{self.base_url}/indexes/{name or self.index_name}",
+                         headers=self._headers(), timeout=20.0)
+        resp.raise_for_status()
+        return resp.json()
+
+    def create_index(self, name: str | None = None) -> dict:
+        """Create an index (approval-gated by the caller)."""
+        import httpx
+
+        resp = httpx.post(f"{self.base_url}/indexes", headers=self._headers(),
+                          json={"name": name or self.index_name,
+                                "dimension": 1536, "metric": "cosine"},
+                          timeout=30.0)
+        resp.raise_for_status()
+        return resp.json()
+
+    def index_exists(self, name: str | None = None) -> bool:
+        try:
+            return True if self.list_indexes() else False
+        except Exception:
+            return False
 
     def _embed(self, texts: list[str]) -> list:
         import httpx
 
         resp = httpx.post(
-            self.INFERENCE_URL,
-            headers={"Api-Key": self.api_key, "Content-Type": "application/json"},
+            self.embed_url,
+            headers=self._headers(),
             json={"model": "pinecone-content-v1", "inputs": texts,
                   "parameters": {"input_type": "query"}},
             timeout=20.0,
@@ -134,8 +238,11 @@ class PineconeIndex(SemanticIndex):
                 for score, cid in scored[:top_k]]
 
 
-def semantic_index_from_env(env=None) -> SemanticIndex | None:
+def semantic_index_from_env(env=None, gateway_map=None) -> SemanticIndex | None:
     env = os.environ if env is None else env
+    base = _gw_base("pinecone", gateway_map)
+    if base:
+        return PineconeIndex(base_url=base)
     key = (env.get("PINECONE_API_KEY") or "").strip()
     if not key:
         return None
@@ -160,6 +267,8 @@ class BoxFiles:
 class FakeBoxFiles(BoxFiles):
     """In-memory fake for tests."""
 
+    via_gateway = False
+
     def __init__(self, files: dict | None = None):
         self._files: dict[str, bytes] = dict(files or {})
 
@@ -178,21 +287,35 @@ class FakeBoxFiles(BoxFiles):
 
 
 class BoxFilesAdapter(BoxFiles):
-    """Live Box adapter over the REST API (developer token). Tests: never."""
+    """Live Box adapter over the REST API (developer token). Tests: never.
+
+    Gateway mode (``base_url`` set): paths appended to the gateway base, no
+    Authorization header.
+    """
 
     BASE_URL = "https://api.box.com/2.0"
+    UPLOAD_URL = "https://upload.box.com/api/2.0/files/content"
 
-    def __init__(self, token: str):
-        if not token:
-            raise RuntimeError("BOX_DEVELOPER_TOKEN is required for the Box adapter")
-        self.token = token
+    def __init__(self, token: str = "", base_url: str | None = None):
+        self.via_gateway = bool(base_url)
+        if base_url:
+            self.token = ""
+            self.base_url = base_url.rstrip("/")
+        else:
+            if not token:
+                raise RuntimeError("BOX_DEVELOPER_TOKEN is required for the Box adapter")
+            self.token = token
+            self.base_url = self.BASE_URL
+
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
 
     def list_files(self) -> list:
         import httpx
 
         resp = httpx.get(
-            f"{self.BASE_URL}/folders/0/items",
-            headers={"Authorization": f"Bearer {self.token}"}, timeout=20.0,
+            f"{self.base_url}/folders/0/items",
+            headers=self._headers(), timeout=20.0,
         )
         resp.raise_for_status()
         return resp.json().get("entries", [])
@@ -201,8 +324,8 @@ class BoxFilesAdapter(BoxFiles):
         import httpx
 
         resp = httpx.get(
-            f"{self.BASE_URL}/files/{file_id}/content",
-            headers={"Authorization": f"Bearer {self.token}"}, timeout=30.0,
+            f"{self.base_url}/files/{file_id}/content",
+            headers=self._headers(), timeout=30.0,
         )
         resp.raise_for_status()
         return file_id, resp.content
@@ -210,9 +333,10 @@ class BoxFilesAdapter(BoxFiles):
     def upload(self, name: str, data: bytes) -> dict:
         import httpx
 
+        url = f"{self.base_url}/files/content" if self.via_gateway else self.UPLOAD_URL
         resp = httpx.post(
-            "https://upload.box.com/api/2.0/files/content",
-            headers={"Authorization": f"Bearer {self.token}"},
+            url,
+            headers=self._headers(),
             data={"attributes": f'{{"name": "{name}", "parent": {{"id": "0"}}}}'},
             files={"file": (name, data)}, timeout=60.0,
         )
@@ -220,8 +344,11 @@ class BoxFilesAdapter(BoxFiles):
         return resp.json()["entries"][0]
 
 
-def box_files_from_env(env=None) -> BoxFiles | None:
+def box_files_from_env(env=None, gateway_map=None) -> BoxFiles | None:
     env = os.environ if env is None else env
+    base = _gw_base("box", gateway_map)
+    if base:
+        return BoxFilesAdapter(base_url=base)
     token = (env.get("BOX_DEVELOPER_TOKEN") or "").strip()
     if not token:
         return None
@@ -240,6 +367,8 @@ class WebSearch:
 class FakeExaSearch(WebSearch):
     """In-memory fake for tests."""
 
+    via_gateway = False
+
     def __init__(self, results: dict | None = None):
         self._results = results or {}
 
@@ -250,25 +379,50 @@ class FakeExaSearch(WebSearch):
 
 
 class ExaSearch(WebSearch):
-    """Live Exa adapter (EXA_API_KEY). Tests: never."""
+    """Live Exa adapter (EXA_API_KEY). Tests: never.
+
+    Gateway mode (``base_url`` set): ``/search`` appended to the gateway
+    base, no ``x-api-key`` header.
+    """
 
     BASE_URL = "https://api.exa.ai/search"
 
-    def __init__(self, api_key: str):
-        if not api_key:
-            raise RuntimeError("EXA_API_KEY is required for the Exa adapter")
-        self.api_key = api_key
+    def __init__(self, api_key: str = "", base_url: str | None = None):
+        self.via_gateway = bool(base_url)
+        if base_url:
+            self.api_key = ""
+            self.search_url = base_url.rstrip("/") + "/search"
+        else:
+            if not api_key:
+                raise RuntimeError("EXA_API_KEY is required for the Exa adapter")
+            self.api_key = api_key
+            self.search_url = self.BASE_URL
 
     def search(self, query: str, top_k: int = 5) -> list:
         import httpx
 
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["x-api-key"] = self.api_key
         resp = httpx.post(
-            self.BASE_URL,
-            headers={"x-api-key": self.api_key, "Content-Type": "application/json"},
+            self.search_url,
+            headers=headers,
             json={"query": query, "numResults": top_k}, timeout=20.0,
         )
         resp.raise_for_status()
         return resp.json().get("results", [])
+
+
+def exa_search_from_env(env=None, gateway_map=None) -> WebSearch | None:
+    """ExaSearch via gateway discovery, else via EXA_API_KEY, else None."""
+    env = os.environ if env is None else env
+    base = _gw_base("exa", gateway_map)
+    if base:
+        return ExaSearch(base_url=base)
+    key = (env.get("EXA_API_KEY") or "").strip()
+    if not key:
+        return None
+    return ExaSearch(api_key=key)
 
 
 class Browser:
@@ -277,32 +431,76 @@ class Browser:
     def open_session(self) -> dict:
         raise NotImplementedError
 
+    def fetch_page(self, url: str) -> dict:
+        raise NotImplementedError
+
 
 class FakeBrowserbase(Browser):
+    via_gateway = False
     def open_session(self) -> dict:
         return {"session_id": "fake-session", "status": "ok"}
 
+    def fetch_page(self, url: str) -> dict:
+        return {"url": url, "status": "ok", "content": f"[fake page content for {url}]"}
+
 
 class Browserbase(Browser):
-    """Live Browserbase adapter (BROWSERBASE_API_KEY). Tests: never."""
+    """Live Browserbase adapter (BROWSERBASE_API_KEY). Tests: never.
+
+    Gateway mode (``base_url`` set): paths appended to the gateway base, no
+    ``X-API-Key`` header.
+    """
 
     BASE_URL = "https://api.browserbase.com/v1/sessions"
 
-    def __init__(self, api_key: str):
-        if not api_key:
-            raise RuntimeError("BROWSERBASE_API_KEY is required for the Browserbase adapter")
-        self.api_key = api_key
+    def __init__(self, api_key: str = "", base_url: str | None = None):
+        self.via_gateway = bool(base_url)
+        if base_url:
+            self.api_key = ""
+            self.base_url = base_url.rstrip("/")
+        else:
+            if not api_key:
+                raise RuntimeError("BROWSERBASE_API_KEY is required for the Browserbase adapter")
+            self.api_key = api_key
+            self.base_url = "https://api.browserbase.com/v1"
+
+    def _headers(self) -> dict:
+        h = {"Content-Type": "application/json"}
+        if self.api_key:
+            h["X-API-Key"] = self.api_key
+        return h
 
     def open_session(self) -> dict:
         import httpx
 
         resp = httpx.post(
-            self.BASE_URL,
-            headers={"X-API-Key": self.api_key, "Content-Type": "application/json"},
+            f"{self.base_url}/sessions", headers=self._headers(),
             json={}, timeout=20.0,
         )
         resp.raise_for_status()
         return resp.json()
+
+    def fetch_page(self, url: str) -> dict:
+        """Fetch a public page in a hosted browser (approval-gated live)."""
+        import httpx
+
+        resp = httpx.post(
+            f"{self.base_url}/fetch", headers=self._headers(),
+            json={"url": url}, timeout=30.0,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
+def browserbase_from_env(env=None, gateway_map=None) -> Browser | None:
+    env = os.environ if env is None else env
+    base = _gw_base("browserbase", gateway_map)
+    if base:
+        return Browserbase(base_url=base)
+    key = (env.get("BROWSERBASE_API_KEY") or "").strip()
+    if not key:
+        return None
+    return Browserbase(api_key=key)
 
 
 class SpeechToText:
@@ -311,29 +509,132 @@ class SpeechToText:
     def transcribe(self, audio: bytes) -> str:
         raise NotImplementedError
 
+    def status(self) -> dict:
+        raise NotImplementedError
+
+    def request_call_token(self) -> dict:
+        raise NotImplementedError
+
 
 class FakeVocalBridge(SpeechToText):
+    via_gateway = False
+
     def transcribe(self, audio: bytes) -> str:
         return ""
 
+    def status(self) -> dict:
+        return {"status": "ok", "via_gateway": False}
+
+    def request_call_token(self) -> dict:
+        return {"token": "fake-token", "status": "ok"}
+
 
 class VocalBridge(SpeechToText):
-    """Live Vocal Bridge adapter (VOCAL_BRIDGE_API_KEY). Tests: never."""
+    """Live Vocal Bridge adapter (VOCAL_BRIDGE_API_KEY). Tests: never.
+
+    Status only plus a start-call token request (behind a button).
+    Gateway mode (``base_url`` set): paths appended, no auth header.
+    """
 
     BASE_URL = "https://api.vocalbridge.io/v1/transcribe"
 
-    def __init__(self, api_key: str):
-        if not api_key:
-            raise RuntimeError("VOCAL_BRIDGE_API_KEY is required for the Vocal Bridge adapter")
-        self.api_key = api_key
+    def __init__(self, api_key: str = "", base_url: str | None = None):
+        self.via_gateway = bool(base_url)
+        if base_url:
+            self.api_key = ""
+            self.base_url = base_url.rstrip("/")
+        else:
+            if not api_key:
+                raise RuntimeError("VOCAL_BRIDGE_API_KEY is required for the Vocal Bridge adapter")
+            self.api_key = api_key
+            self.base_url = "https://api.vocalbridge.io/v1"
+
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+
+    def status(self) -> dict:
+        import httpx
+
+        resp = httpx.get(f"{self.base_url}/status", headers=self._headers(),
+                         timeout=20.0)
+        resp.raise_for_status()
+        return resp.json()
+
+    def request_call_token(self) -> dict:
+        import httpx
+
+        resp = httpx.post(f"{self.base_url}/calls/token", headers=self._headers(),
+                          json={}, timeout=20.0)
+        resp.raise_for_status()
+        return resp.json()
 
     def transcribe(self, audio: bytes) -> str:
         import httpx
 
         resp = httpx.post(
-            self.BASE_URL,
-            headers={"Authorization": f"Bearer {self.api_key}"},
+            f"{self.base_url}/transcribe",
+            headers=self._headers(),
             files={"audio": ("dictation.wav", audio)}, timeout=60.0,
         )
         resp.raise_for_status()
         return resp.json().get("text", "")
+
+
+def vocal_bridge_from_env(env=None, gateway_map=None) -> SpeechToText | None:
+    env = os.environ if env is None else env
+    base = _gw_base("vocal-bridge", gateway_map)
+    if base:
+        return VocalBridge(base_url=base)
+    key = (env.get("VOCAL_BRIDGE_API_KEY") or "").strip()
+    if not key:
+        return None
+    return VocalBridge(api_key=key)
+
+
+# --- AgentMail: list inboxes only (sending goes through mailer + approval) ---
+
+class AgentMail:
+    """AgentMail adapter: list inboxes. Sending stays approval-gated."""
+
+    def __init__(self, api_key: str = "", base_url: str | None = None):
+        self.via_gateway = bool(base_url)
+        if base_url:
+            self.api_key = ""
+            self.base_url = base_url.rstrip("/")
+        else:
+            if not api_key:
+                raise RuntimeError("AGENTMAIL_API_KEY is required for the AgentMail adapter")
+            self.api_key = api_key
+            self.base_url = "https://api.agentmail.to/v1"
+
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+
+    def list_inboxes(self) -> list:
+        import httpx
+
+        resp = httpx.get(f"{self.base_url}/inboxes", headers=self._headers(),
+                         timeout=20.0)
+        resp.raise_for_status()
+        data = resp.json()
+        if isinstance(data, dict):
+            return data.get("inboxes", data.get("items", []))
+        return data if isinstance(data, list) else []
+
+
+class FakeAgentMail:
+    via_gateway = False
+
+    def list_inboxes(self) -> list:
+        return [{"id": "fake-inbox", "email": "fake@agentmail.example"}]
+
+
+def agentmail_from_env(env=None, gateway_map=None) -> AgentMail | None:
+    env = os.environ if env is None else env
+    base = _gw_base("agentmail", gateway_map)
+    if base:
+        return AgentMail(base_url=base)
+    key = (env.get("AGENTMAIL_API_KEY") or "").strip()
+    if not key:
+        return None
+    return AgentMail(api_key=key)

@@ -41,22 +41,31 @@ class AgentMailMailer(Mailer):
 
     Endpoint is AgentMail's v1 message API (inbox + send). Kept minimal
     and lazy-importing httpx so the demo path needs no network at all.
+
+    Gateway mode (``base_url`` set beyond the default): paths appended to
+    the gateway base, no Authorization header.
     """
 
     via = "agentmail"
 
-    def __init__(self, api_key: str, base_url: str = AGENTMAIL_BASE_URL):
-        if not api_key:
-            raise RuntimeError("AGENTMAIL_API_KEY is required for the AgentMail adapter")
-        self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+    def __init__(self, api_key: str = "", base_url: str = AGENTMAIL_BASE_URL):
+        self.via_gateway = bool(base_url and base_url.rstrip("/") != AGENTMAIL_BASE_URL)
+        if self.via_gateway:
+            self.api_key = ""
+            self.base_url = base_url.rstrip("/")
+        else:
+            if not api_key:
+                raise RuntimeError("AGENTMAIL_API_KEY is required for the AgentMail adapter")
+            self.api_key = api_key
+            self.base_url = base_url.rstrip("/")
 
     def send(self, to: str, subject: str, body: str) -> dict[str, Any]:
         import httpx  # local: demo/tests never import the HTTP stack here
 
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         resp = httpx.post(
             f"{self.base_url}/messages",
-            headers={"Authorization": f"Bearer {self.api_key}"},
+            headers=headers,
             json={"to": to, "subject": subject, "body": body},
             timeout=15.0,
         )
@@ -65,9 +74,18 @@ class AgentMailMailer(Mailer):
                 "status": resp.status_code}
 
 
-def mailer_from_env(env=None) -> Mailer:
-    """Demo unless AGENTMAIL_API_KEY is set AND AGENTMAIL_ENABLED=true."""
+def mailer_from_env(env=None, gateway_map=None) -> Mailer:
+    """Demo unless AgentMail is gateway-discovered or AGENTMAIL_API_KEY is
+    set AND AGENTMAIL_ENABLED=true. Sending still requires approval."""
     env = os.environ if env is None else env
+    hint = gateway_map
+    if hint is None:
+        from . import gateway
+
+        hint = gateway.peek()
+    gw = hint.get("agentmail") if isinstance(hint, dict) else None
+    if gw:
+        return AgentMailMailer(base_url=gw)
     key = env.get("AGENTMAIL_API_KEY", "")
     enabled = (env.get("AGENTMAIL_ENABLED", "") or "").lower() in ("1", "true", "yes")
     if key and enabled:
