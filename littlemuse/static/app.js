@@ -1,6 +1,17 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
-const fmt = (n) => "$" + Number(n).toFixed(4);
+const fmt = (n) => {
+  const v = Number(n) || 0;
+  if (v === 0) return "$0";
+  if (v >= 1) return "$" + (Number.isInteger(v) ? String(v) : v.toFixed(2));
+  return "$" + v.toFixed(4);
+};
+const fmtRunway = (days) => {
+  if (days == null || isNaN(days)) return "—";
+  if (days > 365) return ">1 year";
+  if (days > 30) return "~" + Math.round(days) + " days";
+  return "~" + Math.max(0, Math.round(days)) + " days";
+};
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function api(path, opts) {
   let res;
@@ -198,12 +209,13 @@ async function refreshAgentStatus(budget) {
   } catch (e) { /* keep previous status */ }
   updateInboxBadge();
 }
+let providerConnected = false;
 function setAgentStatus(text, working) {
   $("#agent-status").textContent = text;
   const dot = $("#agent-status-dot");
   if (dot) dot.className = "status-dot" + (working ? " working" : "");
   const heroText = $("#status-hero-status");
-  if (heroText) heroText.textContent = text;
+  if (heroText) heroText.textContent = working ? "Working…" : (providerConnected ? "Connected" : "Offline mode");
   const heroDot = $("#status-hero-dot");
   if (heroDot) heroDot.className = "status-dot" + (working ? " working" : "");
 }
@@ -218,68 +230,114 @@ async function updateInboxBadge() {
 }
 $("#agent-header-btn").addEventListener("click", () => {
   $("#status-panel").hidden = false;
+  loadStatusHeader();
   loadStatusTab(currentStatusTab);
 });
+const _shareBtn = $("#status-share");
+if (_shareBtn) _shareBtn.addEventListener("click", async () => {
+  const shareData = {title: "Little Muse status", text: "Little Muse — " + ($('#status-hero-status') ? $('#status-hero-status').textContent : "Idle"), url: location.href};
+  if (navigator.share) { try { await navigator.share(shareData); } catch (e) {} }
+  else { try { await navigator.clipboard.writeText(location.href); } catch (e) {} }
+});
+async function loadStatusHeader() {
+  try {
+    const h = await api("/api/health");
+    const connected = (h.provider === "gateway") && h.gateway_available;
+    providerConnected = connected;
+    const el = $("#status-hero-status");
+    if (el) el.textContent = connected ? "Connected" : "Offline mode";
+    const bolt = $("#status-bolt");
+    if (bolt) bolt.classList.toggle("offline", !connected);
+  } catch (e) {
+    const el = $("#status-hero-status");
+    if (el && (el.textContent === "Idle" || !el.textContent)) el.textContent = "Offline mode";
+  }
+  try {
+    const sch = await api("/api/schedule");
+    const n = ((sch.items || []).filter((i) => i.status === "active")).length;
+    const lab = $("#status-tasks-label");
+    if (lab) lab.textContent = n + " scheduled task" + (n === 1 ? "" : "s");
+  } catch (e) {}
+}
 $("#status-close").addEventListener("click", () => { $("#status-panel").hidden = true; });
 $$("[data-close-status]").forEach((el) => el.addEventListener("click", () => { $("#status-panel").hidden = true; }));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { $("#status-panel").hidden = true; closeDrawer(); }
 });
 let currentStatusTab = "activity";
+let statusTasksExpanded = true;
+let statusTodayExpanded = true;
 $$("#status-tabs button").forEach((b) => b.addEventListener("click", () => loadStatusTab(b.dataset.stab)));
+document.addEventListener("click", (e) => {
+  const th = e.target && e.target.closest ? e.target.closest("#status-tasks-head") : null;
+  if (th) { statusTasksExpanded = !statusTasksExpanded; th.setAttribute("aria-expanded", String(statusTasksExpanded)); th.querySelector(".chev").style.transform = statusTasksExpanded ? "" : "rotate(180deg)"; loadStatusTab(currentStatusTab); return; }
+  const dh = e.target && e.target.closest ? e.target.closest("#status-day-title") : null;
+  if (dh) { statusTodayExpanded = !statusTodayExpanded; dh.setAttribute("aria-expanded", String(statusTodayExpanded)); const c = dh.querySelector(".chev"); if (c) c.style.transform = statusTodayExpanded ? "" : "rotate(180deg)"; loadStatusTab(currentStatusTab); }
+});
 async function loadStatusTab(name) {
   currentStatusTab = name;
   $$("#status-tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.stab === name)));
   const box = $("#status-list");
   box.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
+  loadStatusHeader();
   let rows = [];
+  let taskRows = null;
   if (name === "activity") {
     const tl = await api("/api/timeline");
     rows = (tl.events || []).slice(0, 40).map((e) => {
       const meta = activityMeta(e.kind, e.summary);
-      const d = new Date(e.ts * 1000);
-      const today = new Date().toDateString() === d.toDateString();
-      return {icon: meta.icon, title: meta.title, desc: e.summary, time: timeOf(e.ts), ts: e.ts, day: today ? "Today" : "Earlier"};
+      return {icon: meta.icon, title: meta.title, desc: e.summary, time: timeOf(e.ts), ts: e.ts, unread: /fail|refus|late|error/i.test(String(e.summary || ""))};
     });
+    try {
+      const sch = await api("/api/schedule");
+      taskRows = ((sch.items || []).filter((i) => i.status === "active")).map((x) => ({
+        icon: STATUS_SVGS.clock, title: x.title, desc: "Scheduled " + (x.kind || ""), time: "",
+      }));
+    } catch (e) { taskRows = []; }
   } else if (name === "approvals") {
     const d = await api("/api/inbox");
     rows = (d.approvals || []).map((a) => ({
       icon: STATUS_SVGS.shield, title: a.title || a.kind, desc: a.kind + " · " + a.status,
-      time: "", action: a.status === "pending" ? {label: "Review", go: () => { $("#status-panel").hidden = true; showTab("inbox"); }} : null,
+      time: "", unread: a.status === "pending",
+      action: a.status === "pending" ? {label: "Review", go: () => { $("#status-panel").hidden = true; showTab("inbox"); }} : null,
     }));
-  } else if (name === "history") {
-    const d = await api("/api/reminders");
-    rows = (d.deliveries || []).slice(0, 8).map((x) => ({
-      icon: STATUS_SVGS.clock, title: x.title, desc: x.kind + (x.note ? " · " + x.note : "") + (x.late ? " · late" : ""),
-      time: timeOf(x.ts),
+  } else if (name === "connectors") {
+    const d = await api("/api/connectors");
+    rows = (d.connectors || []).map((c) => ({
+      icon: STATUS_SVGS.chat, title: c.name, desc: c.via_gateway ? "Connected via Fly gateway" : (c.enabled ? "Connected" : "Not connected"), time: "",
     }));
   } else if (name === "memory") {
     const files = await api("/api/memory/files");
     const list = (files.files || []).slice(0, 8);
     rows = list.map((f) => ({icon: STATUS_SVGS.finger, title: f, desc: "Memory file", time: "", action: {label: "Open", go: () => { $("#status-panel").hidden = true; showTab("memory"); }}}));
+  } else if (name === "inbox") {
+    const d = await api("/api/inbox");
+    rows = (d.emails || []).map((e) => ({
+      icon: STATUS_SVGS.mail, title: e.subject || "(no subject)", desc: e.from_addr + " — " + String(e.body || "").slice(0, 120), time: "",
+    }));
   }
   box.innerHTML = "";
-  $("#status-day-title").hidden = true;
+  if (taskRows !== null) {
+    const head = $("#status-tasks-head");
+    if (head) { head.hidden = false; head.setAttribute("aria-expanded", String(statusTasksExpanded)); const c = head.querySelector(".chev"); if (c) c.style.transform = statusTasksExpanded ? "" : "rotate(180deg)"; }
+  } else {
+    const head = $("#status-tasks-head");
+    if (head) head.hidden = true;
+  }
+  if (taskRows !== null && statusTasksExpanded && taskRows.length) {
+    taskRows.forEach((r) => box.appendChild(statusRow(r)));
+  }
+  const dayTitle = $("#status-day-title");
+  if (dayTitle) { dayTitle.hidden = false; dayTitle.setAttribute("aria-expanded", String(statusTodayExpanded)); const c = dayTitle.querySelector(".chev"); if (c) c.style.transform = statusTodayExpanded ? "" : "rotate(180deg)"; }
   if (!rows.length) {
-    box.innerHTML = '<div class="empty-state">' + STATUS_SVGS.list.replace("<svg", '<svg aria-hidden="true"') + "<p>Nothing running right now</p></div>";
+    if (!(taskRows && statusTasksExpanded && taskRows.length)) box.innerHTML = '<div class="empty-state">' + STATUS_SVGS.list.replace("<svg", '<svg aria-hidden="true"') + "<p>Nothing running right now</p></div>";
     return;
   }
-  let lastDay = null;
+  if (!statusTodayExpanded) return;
   rows.forEach((r, idx) => {
-    if (r.day && r.day !== lastDay) {
-      lastDay = r.day;
-      const group = document.createElement("div");
-      group.className = "activity-group-title";
-      group.textContent = r.day;
-      box.appendChild(group);
-    }
-    const div = document.createElement("div");
-    const isRunning = isStreaming && idx === 0 && (name === "activity" || name === "history");
+    const div = statusRow(r);
+    const isRunning = isStreaming && idx === 0 && (name === "activity");
     div.className = "activity-row" + (isRunning ? " running" : "");
-    div.innerHTML = '<span class="activity-icon" aria-hidden="true">' + r.icon + '</span>'
-      + '<span class="activity-text"><span class="activity-title">' + esc(r.title) + '</span>'
-      + '<span class="activity-desc">' + esc(r.desc) + '</span>'
-      + (r.time ? '<span class="activity-time">' + esc(r.time) + "</span>" : "") + "</span>";
     if (isRunning) {
       const stop = document.createElement("button");
       stop.className = "stop-btn";
@@ -303,6 +361,16 @@ async function loadStatusTab(name) {
     box.appendChild(div);
   });
 }
+function statusRow(r) {
+  const div = document.createElement("div");
+  div.className = "activity-row";
+  div.innerHTML = '<span class="activity-icon" aria-hidden="true">' + r.icon + '</span>'
+    + '<span class="activity-text"><span class="activity-title">' + esc(r.title) + '</span>'
+    + '<span class="activity-desc">' + esc(r.desc) + '</span>'
+    + (r.time ? '<span class="activity-time">' + esc(r.time) + "</span>" : "") + "</span>"
+    + (r.unread ? '<span class="unread-dot" aria-label="Unread"></span>' : "");
+  return div;
+}
 /* auto status polling while the app is open */
 if (statusTimer) clearInterval(statusTimer);
 statusTimer = setInterval(() => { if (!document.hidden && $("#status-panel").hidden) refreshAgentStatus(); }, 30000);
@@ -314,27 +382,27 @@ async function loadHome() {
   let d;
   try { d = await api("/api/home"); }
   catch (e) { box.innerHTML = ""; return; }
-  box.textContent = (d.briefing && d.briefing.text) || "A quiet household day.";
+  box.textContent = ((d.briefing && d.briefing.text) || "A quiet household day.").replace(/\s*\(mock briefing\)/gi, "").trim() || "A quiet household day.";
   const today = $("#home-today");
   const due = d.due_now || d.due_today || [];
   today.innerHTML = due.length
-    ? due.map((i) => "<div>• " + esc(i.title) + ' <span class="small">' + esc(i.kind) + "</span></div>").join("")
+    ? due.map((i) => '<div class="home-row"><span class="home-row-title">' + esc(i.title) + '</span><span class="small">' + esc(i.kind) + "</span></div>").join("")
     : '<div class="empty">Nothing due — enjoy the quiet.</div>';
   $("#home-approvals").innerHTML = d.approvals && d.approvals.pending_count
     ? d.approvals.pending_count + ' waiting in the <a href="#" data-go="inbox">Inbox</a>'
     : '<div class="empty">No approvals waiting.</div>';
   $("#home-feed").innerHTML = (d.feed || []).length
-    ? d.feed.slice(0, 3).map((f) => "<div>• " + esc(f.title) + "</div>").join("")
+    ? d.feed.slice(0, 3).map((f) => '<div class="home-row"><span class="home-row-title">' + esc(f.title) + "</span></div>").join("")
     : '<div class="empty">No feed yet — generate one in the Feed tab.</div>';
   $("#home-goals").innerHTML = (d.goals || []).length
-    ? d.goals.map((g) => "<div>• " + esc(g.title) + " — " + g.progress + '%</div><div class="goalbar"><div style="width:' + g.progress + '%"></div></div>')
+    ? d.goals.map((g) => '<div class="home-goal-row"><span class="home-goal-name">' + esc(g.title) + '</span><span class="home-goal-pct">' + g.progress + '%</span></div><div class="goalbar"><div style="width:' + g.progress + '%"></div></div>').join("")
     : '<div class="empty">No goals yet.</div>';
   const b = d.budget || {};
   const pct = b.hard_stop ? Math.min(100, 100 * b.spent / b.hard_stop).toFixed(1) : "0";
   $("#home-budget").innerHTML =
-    "<div>" + fmt(b.spent || 0) + " spent · " + fmt(b.remaining || 0) + " left · mode " + esc(b.mode || "") + "</div>" +
+    '<div class="home-budget-line">' + fmt(b.spent || 0) + " of " + fmt(b.abs_cap || b.hard_stop || 0) + " used</div>" +
     '<div class="bar"><div style="width:' + pct + '%"></div></div>' +
-    '<div class="small">Runway: ' + (b.projected_days != null ? Math.round(b.projected_days) + " days" : "—") + " · Cache " + Number(b.cache_hit_pct || 0).toFixed(0) + "%</div>";
+    '<div class="small">Runway ' + fmtRunway(b.projected_days) + " · Cache " + Number(b.cache_hit_pct || 0).toFixed(0) + "%</div>";
   $$("#tab-home [data-go]").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); showTab(el.dataset.go); }));
 }
 let feedVotes = loadStored("lm-feed-votes");
@@ -402,7 +470,7 @@ async function loadIdeas() {
   if (!open.length) box.innerHTML = '<div class="empty">No open ideas — later ones appear below.</div>';
   open.forEach((i) => {
     const card = document.createElement("div");
-    card.className = "idea-card";
+    card.className = "idea-row";
     const head = document.createElement("div"); head.className = "idea-head";
     const title = document.createElement("span"); title.className = "idea-title"; title.textContent = i.title;
     const kind = document.createElement("span"); kind.className = "idea-kind"; kind.textContent = i.kind;
@@ -602,10 +670,15 @@ function showWelcome() {
   if (log.querySelector(".welcome")) return;
   const w = document.createElement("div");
   w.className = "welcome";
-  const tpl = $("#avatar-tpl");
   const av = document.createElement("span");
   av.className = "welcome-avatar";
-  if (tpl) av.appendChild(tpl.content.cloneNode(true));
+  const avImg = document.createElement("img");
+  avImg.className = "avatar welcome-avatar-img";
+  avImg.src = "/static/avatar-96.png";
+  avImg.srcset = "/static/avatar-96.png 96w, /static/avatar-192.png 192w, /static/avatar-512.png 512w";
+  avImg.sizes = "96px";
+  avImg.alt = "Little Muse avatar";
+  av.appendChild(avImg);
   const h = document.createElement("h1");
   h.textContent = "Hi, I'm Little Muse";
   const sub = document.createElement("p");
@@ -770,15 +843,15 @@ async function sendChat() {
   if ((!message && !pendingImage) || btn.disabled) return;
   if (currentChat == null) { await loadChats(); }
   if (currentChat == null) { addMsg("Create a chat first.", "bot"); return; }
-  input.value = ""; btn.disabled = true;
+  input.value = ""; updateSendState(); btn.disabled = true;
   isStreaming = true; setAgentStatus("Working…", true);
-  $("#typing-indicator").hidden = false;
   scrollChat();
   addMsg(message + (pendingImage ? " + image" : ""), "user");
   const workersDiv = document.createElement("div");
   $("#chat-log").appendChild(workersDiv);
   const botDiv = addMsg("", "bot");
   const botMd = botDiv.querySelector(".md");
+  botMd.innerHTML = '<span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>';
   let streamText = "";
   const image = pendingImage;
   pendingImage = null;
@@ -801,7 +874,7 @@ async function sendChat() {
         const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
         if (!line.startsWith("data:")) continue;
         const evt = JSON.parse(line.slice(5));
-        if (evt.type === "delta") { streamText += evt.text; botMd.innerHTML = md(streamText || "..."); $("#typing-indicator").hidden = !!streamText; scrollChat(); }
+        if (evt.type === "delta") { streamText += evt.text; botMd.innerHTML = streamText ? md(streamText) : '<span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>'; scrollChat(); }
         if (evt.type === "worker") {
           const chip = document.createElement("div");
           chip.className = "worker-chip";
@@ -823,11 +896,19 @@ async function sendChat() {
   } catch (e) { botMd.textContent = "Network error: " + e; }
   btn.disabled = false;
   isStreaming = false;
-  $("#typing-indicator").hidden = true;
+  setAgentStatus("Idle", false);
+  updateSendState();
   refreshHeader();
+  setTimeout(() => refreshAgentStatus(), 600);
 }
 $("#chat-send").addEventListener("click", sendChat);
 $("#chat-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
+function updateSendState() {
+  const inp = $("#chat-input"), sb = $("#chat-send");
+  if (!inp || !sb) return;
+  sb.classList.toggle("has-text", inp.value.trim().length > 0);
+}
+$("#chat-input").addEventListener("input", updateSendState);
 
 /* ————— timeline ————— */
 async function loadTimeline() {
@@ -905,10 +986,36 @@ async function loadInbox() {
   const d = await api("/api/inbox");
   const inbox = $("#inbox-list"); inbox.innerHTML = "";
   (d.emails || []).forEach((e) => {
-    const div = document.createElement("div");
-    div.className = "inbox-row";
-    div.innerHTML = "<strong>" + esc(e.subject) + '</strong> <span class="small">from ' + esc(e.from_addr) + "</span><br>" + esc(e.body);
-    inbox.appendChild(div);
+    const card = document.createElement("div");
+    card.className = "card inbox-card";
+    const subj = document.createElement("div");
+    subj.className = "inbox-subject";
+    subj.textContent = e.subject || "(no subject)";
+    const meta = document.createElement("div");
+    meta.className = "inbox-meta small";
+    meta.textContent = (e.from_addr || "") + (e.ts ? " · " + timeOf(e.ts) : "");
+    const body = document.createElement("div");
+    body.className = "inbox-body small";
+    body.textContent = e.body || "";
+    const actions = document.createElement("div");
+    actions.className = "actions inbox-actions";
+    const draft = document.createElement("button");
+    draft.className = "secondary pill-btn"; draft.textContent = "Draft reply";
+    draft.addEventListener("click", () => {
+      showTab("chat");
+      $("#chat-input").value = "Re: " + (e.subject || "message") + " — ";
+      $("#chat-input").focus();
+      updateSendState();
+    });
+    const rem = document.createElement("button");
+    rem.className = "secondary pill-btn"; rem.textContent = "Remind me";
+    rem.addEventListener("click", async () => {
+      const r = await post("/api/schedule", {kind: "reminder", title: "Reply: " + (e.subject || "message"), body: String(e.body || "").slice(0, 500), schedule_kind: "once"});
+      rem.textContent = r.error ? "Failed" : "Reminder set";
+    });
+    actions.append(draft, rem);
+    card.append(subj, meta, body, actions);
+    inbox.appendChild(card);
   });
   if (!(d.emails || []).length) inbox.innerHTML = '<div class="empty">No messages.</div>';
   const list = $("#approval-list"); list.innerHTML = "";
@@ -1076,9 +1183,32 @@ async function loadArtifacts() {
   const box = $("#art-list"); box.innerHTML = "";
   (d.artifacts || []).forEach((a) => {
     const div = document.createElement("div");
-    div.className = "idea-card";
-    div.innerHTML = "<strong>#" + a.id + " " + esc(a.title) + "</strong> (" + esc(a.kind) + ")"
-      + (a.public ? " <span class='pill'>public</span>" : " <span class='pill'>private</span>");
+    div.className = "lib-row";
+    const meta = a.created_at ? new Date(a.created_at * 1000).toLocaleDateString() : "";
+    const name = document.createElement("span");
+    name.className = "lib-name";
+    name.textContent = a.title || ("Artifact #" + a.id);
+    const sub = document.createElement("span");
+    sub.className = "lib-sub small";
+    sub.textContent = (a.kind || "").toUpperCase() + (meta ? " · " + meta : "") + (a.public ? " · public" : " · private");
+    const main = document.createElement("span");
+    main.className = "lib-main";
+    main.append(name, sub);
+    const ico = document.createElement("span");
+    ico.className = "file-type-icon";
+    ico.setAttribute("aria-hidden", "true");
+    ico.textContent = {"pdf": "PDF", "docx": "DOC", "xlsx": "XLS", "pptx": "PPT", "html": "HTML"}[a.kind] || "DOC";
+    const chev = document.createElement("span");
+    chev.className = "lib-chev";
+    chev.setAttribute("aria-hidden", "true");
+    chev.innerHTML = '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>';
+    const head = document.createElement("button");
+    head.className = "lib-head";
+    head.setAttribute("aria-expanded", "false");
+    head.append(ico, main, chev);
+    const detail = document.createElement("div");
+    detail.className = "lib-detail";
+    detail.hidden = true;
     const pv = document.createElement("button");
     pv.className = "secondary"; pv.textContent = "Preview";
     pv.addEventListener("click", async () => {
@@ -1101,7 +1231,9 @@ async function loadArtifacts() {
       loadArtifacts();
     });
     const actions = document.createElement("div"); actions.className = "actions";
-    actions.append(pv, dl, sh); div.appendChild(actions);
+    actions.append(pv, dl, sh); detail.appendChild(actions);
+    head.addEventListener("click", () => { detail.hidden = !detail.hidden; head.setAttribute("aria-expanded", String(!detail.hidden)); });
+    div.append(head, detail);
     box.appendChild(div);
   });
   if (!(d.artifacts || []).length) box.innerHTML = '<div class="lib-empty">Nothing created yet — Documents, dashboards, and other creations will appear here.</div>';
@@ -1120,8 +1252,21 @@ async function loadFilesTab() {
   const box = $("#file-lib-list"); box.innerHTML = "";
   (d.files || []).forEach((f) => {
     const div = document.createElement("div");
-    div.className = "idea-card";
-    div.textContent = f.name + " · " + f.chunks + " chunk(s) · " + f.size + " bytes";
+    div.className = "lib-row file-row";
+    const ico = document.createElement("span");
+    ico.className = "file-type-icon";
+    ico.setAttribute("aria-hidden", "true");
+    ico.textContent = "FILE";
+    const name = document.createElement("span");
+    name.className = "lib-name";
+    name.textContent = f.name;
+    const sub = document.createElement("span");
+    sub.className = "lib-sub small";
+    sub.textContent = f.chunks + " chunk(s) · " + f.size + " bytes";
+    const main = document.createElement("span");
+    main.className = "lib-main";
+    main.append(name, sub);
+    div.append(ico, main);
     box.appendChild(div);
   });
   if (!(d.files || []).length) box.innerHTML = '<div class="lib-empty">Nothing uploaded yet — PDFs, docs, and notes you add will appear here.</div>';
@@ -1163,9 +1308,10 @@ async function loadSettingsTab() {
   const b = await refreshHeader();
   const pct = b.abs_cap ? Math.min(100, 100 * b.spent / b.abs_cap) : 0;
   $("#set-budget").innerHTML =
-    '<div class="set-budget-line">' + fmt(b.spent) + " of " + fmt(b.abs_cap) + " used</div>" +
+    '<div class="set-budget-line">' + fmt(b.spent) + " of " + fmt(b.abs_cap) + ' used</div>' +
     '<div class="bar"><div class="' + (b.readonly ? "full" : b.terse ? "warn" : "") + '" style="width:' + pct + '%"></div></div>' +
-    '<div class="small"><a href="#" class="details-link" data-go="budget">Details</a></div>';
+    '<button class="ios-row details-row" id="set-budget-details"><span class="ios-label">Details</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>';
+  $("#set-budget-details").addEventListener("click", () => showTab("budget"));
   $("#set-budget-detail").innerHTML =
     "Cache hit " + Number(b.cache_hit_pct || 0).toFixed(1) + "% · Calls " + b.calls
     + (b.projected_days != null ? " · Runway " + Math.round(b.projected_days) + " days" : "")
@@ -1181,7 +1327,7 @@ async function loadSettingsTab() {
       + '<span class="ios-label"><strong>' + esc(meta.label) + "</strong>"
       + (meta.sub ? '<span class="ios-sub">' + esc(meta.sub) + "</span>" : "")
       + "</span>"
-      + (c.via_gateway ? '<span class="pill pill-connected">Connected via Fly gateway</span>' : (c.enabled ? '<span class="pill pill-connected">Connected</span>' : '<span class="pill pill-off">Not connected</span>'))
+      + (c.via_gateway || c.enabled ? '<span class="pill pill-connected">Connected</span>' : '<span class="pill pill-off">Off</span>')
       + '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
     const detail = document.createElement("div");
     detail.className = "conn-detail";

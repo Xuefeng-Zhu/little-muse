@@ -4,19 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Little Muse</title>
+<link rel="icon" type="image/png" sizes="192x192" href="/static/avatar-192.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/static/avatar-96.png">
+<link rel="apple-touch-icon" href="/static/avatar-192.png">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <a class="skip" href="#chat-input">Skip to chat</a>
 <button id="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 <div id="drawer-scrim" hidden></div>
-<svg class="visually-hidden" width="0" height="0" aria-hidden="true" focusable="false"><defs><radialGradient id="avBg" cx="50%" cy="38%" r="75%"><stop offset="0%" stop-color="#FFE9CE"/><stop offset="100%" stop-color="#F3C291"/></radialGradient><radialGradient id="avFace" cx="46%" cy="34%" r="80%"><stop offset="0%" stop-color="#DDA373"/><stop offset="100%" stop-color="#B4794E"/></radialGradient><linearGradient id="avHair" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#52331A"/><stop offset="100%" stop-color="#2E1B0E"/></linearGradient><linearGradient id="avScarf" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#F2A75E"/><stop offset="100%" stop-color="#D9732B"/></linearGradient></defs></svg>
-<template id="avatar-tpl"><svg class="avatar" viewBox="0 0 100 100" role="img" aria-label="Little Muse avatar"><circle cx="50" cy="50" r="50" fill="url(#avBg)"/><circle cx="50" cy="44" r="26" fill="url(#avHair)"/><g fill="url(#avHair)"><circle cx="29" cy="35" r="6.5"/><circle cx="36" cy="26" r="6.5"/><circle cx="47" cy="22" r="7"/><circle cx="58" cy="23" r="7"/><circle cx="66" cy="28" r="6.5"/><circle cx="72" cy="36" r="6.5"/><circle cx="27" cy="45" r="5.5"/><circle cx="73" cy="46" r="5.5"/></g><ellipse cx="50" cy="56" rx="20" ry="22" fill="url(#avFace)"/><g fill="url(#avHair)"><circle cx="30" cy="52" r="5"/><circle cx="70" cy="52" r="5"/><circle cx="40" cy="37" r="5.5"/><circle cx="50" cy="35" r="6"/><circle cx="60" cy="37" r="5.5"/></g><circle cx="38" cy="24" r="3" fill="#FFFFFF" opacity=".18"/><path d="M39 49.5Q43 48 47 49.5" stroke="#3A2312" stroke-width="1.6" stroke-linecap="round" fill="none"/><path d="M53 49.5Q57 48 61 49.5" stroke="#3A2312" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle cx="43" cy="55" r="2.6" fill="#231408"/><circle cx="57" cy="55" r="2.6" fill="#231408"/><circle cx="43.9" cy="54.1" r=".9" fill="#FFFFFF"/><circle cx="57.9" cy="54.1" r=".9" fill="#FFFFFF"/><ellipse cx="37" cy="61" rx="4" ry="2.3" fill="#E87E6B" opacity=".55"/><ellipse cx="63" cy="61" rx="4" ry="2.3" fill="#E87E6B" opacity=".55"/><path d="M45 64Q50 68.5 55 64" stroke="#4A2410" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M32 100C32 86 40 80 50 80C60 80 68 86 68 100Z" fill="url(#avScarf)"/><rect x="36" y="76" width="28" height="7" rx="3.5" fill="#E8853B"/><path d="M37 79.5h26M37 82h26" stroke="#FFE3C2" stroke-width="1.3" stroke-linecap="round"/><rect x="47" y="85" width="6" height="11" rx="2" fill="#C85F1E"/><path d="M48 88h4M48 91h4" stroke="#FFE3C2" stroke-width="1" stroke-linecap="round"/></svg></template>
+
 
 
 <aside id="sidebar" aria-label="Main navigation">
   <div class="brand">
-    <svg class="avatar avatar-sm" viewBox="0 0 100 100" role="img" aria-label="Little Muse avatar"><circle cx="50" cy="50" r="50" fill="url(#avBg)"/><circle cx="50" cy="44" r="26" fill="url(#avHair)"/><g fill="url(#avHair)"><circle cx="29" cy="35" r="6.5"/><circle cx="36" cy="26" r="6.5"/><circle cx="47" cy="22" r="7"/><circle cx="58" cy="23" r="7"/><circle cx="66" cy="28" r="6.5"/><circle cx="72" cy="36" r="6.5"/><circle cx="27" cy="45" r="5.5"/><circle cx="73" cy="46" r="5.5"/></g><ellipse cx="50" cy="56" rx="20" ry="22" fill="url(#avFace)"/><g fill="url(#avHair)"><circle cx="30" cy="52" r="5"/><circle cx="70" cy="52" r="5"/><circle cx="40" cy="37" r="5.5"/><circle cx="50" cy="35" r="6"/><circle cx="60" cy="37" r="5.5"/></g><circle cx="38" cy="24" r="3" fill="#FFFFFF" opacity=".18"/><path d="M39 49.5Q43 48 47 49.5" stroke="#3A2312" stroke-width="1.6" stroke-linecap="round" fill="none"/><path d="M53 49.5Q57 48 61 49.5" stroke="#3A2312" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle cx="43" cy="55" r="2.6" fill="#231408"/><circle cx="57" cy="55" r="2.6" fill="#231408"/><circle cx="43.9" cy="54.1" r=".9" fill="#FFFFFF"/><circle cx="57.9" cy="54.1" r=".9" fill="#FFFFFF"/><ellipse cx="37" cy="61" rx="4" ry="2.3" fill="#E87E6B" opacity=".55"/><ellipse cx="63" cy="61" rx="4" ry="2.3" fill="#E87E6B" opacity=".55"/><path d="M45 64Q50 68.5 55 64" stroke="#4A2410" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M32 100C32 86 40 80 50 80C60 80 68 86 68 100Z" fill="url(#avScarf)"/><rect x="36" y="76" width="28" height="7" rx="3.5" fill="#E8853B"/><path d="M37 79.5h26M37 82h26" stroke="#FFE3C2" stroke-width="1.3" stroke-linecap="round"/><rect x="47" y="85" width="6" height="11" rx="2" fill="#C85F1E"/><path d="M48 88h4M48 91h4" stroke="#FFE3C2" stroke-width="1" stroke-linecap="round"/></svg>
+    <img class="avatar avatar-sm" src="/static/avatar-96.png" srcset="/static/avatar-96.png 96w, /static/avatar-192.png 192w, /static/avatar-512.png 512w" sizes="32px" alt="Little Muse avatar">
     <span class="brand-name">Little Muse</span>
   </div>
   <nav role="tablist" aria-label="Sections" id="main-nav">
@@ -67,7 +69,7 @@
     </button>
     <button role="tab" data-tab="settings" aria-selected="false" class="nav-item settings-item">
       <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.06-.4.1-.8.1-1.2Z"/></svg></span>
-      <span class="nav-label">Settings</span><span class="budget-ring" id="budget-ring" aria-hidden="true"><svg viewBox="0 0 22 22"><circle class="ring-bg" cx="11" cy="11" r="9"/><circle class="ring-fg" id="budget-ring-fg" cx="11" cy="11" r="9" stroke-dasharray="56.55" stroke-dashoffset="56.55"/></svg></span>
+      <span class="nav-label">Settings</span>
     </button>
   </nav>
 
@@ -89,7 +91,7 @@
   <header id="agent-header">
     <button id="agent-header-btn" aria-haspopup="dialog" aria-label="Open status panel">
       <span class="avatar-wrap">
-        <svg class="avatar" viewBox="0 0 100 100" role="img" aria-label="Little Muse avatar"><circle cx="50" cy="50" r="50" fill="url(#avBg)"/><circle cx="50" cy="44" r="26" fill="url(#avHair)"/><g fill="url(#avHair)"><circle cx="29" cy="35" r="6.5"/><circle cx="36" cy="26" r="6.5"/><circle cx="47" cy="22" r="7"/><circle cx="58" cy="23" r="7"/><circle cx="66" cy="28" r="6.5"/><circle cx="72" cy="36" r="6.5"/><circle cx="27" cy="45" r="5.5"/><circle cx="73" cy="46" r="5.5"/></g><ellipse cx="50" cy="56" rx="20" ry="22" fill="url(#avFace)"/><g fill="url(#avHair)"><circle cx="30" cy="52" r="5"/><circle cx="70" cy="52" r="5"/><circle cx="40" cy="37" r="5.5"/><circle cx="50" cy="35" r="6"/><circle cx="60" cy="37" r="5.5"/></g><circle cx="38" cy="24" r="3" fill="#FFFFFF" opacity=".18"/><path d="M39 49.5Q43 48 47 49.5" stroke="#3A2312" stroke-width="1.6" stroke-linecap="round" fill="none"/><path d="M53 49.5Q57 48 61 49.5" stroke="#3A2312" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle cx="43" cy="55" r="2.6" fill="#231408"/><circle cx="57" cy="55" r="2.6" fill="#231408"/><circle cx="43.9" cy="54.1" r=".9" fill="#FFFFFF"/><circle cx="57.9" cy="54.1" r=".9" fill="#FFFFFF"/><ellipse cx="37" cy="61" rx="4" ry="2.3" fill="#E87E6B" opacity=".55"/><ellipse cx="63" cy="61" rx="4" ry="2.3" fill="#E87E6B" opacity=".55"/><path d="M45 64Q50 68.5 55 64" stroke="#4A2410" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M32 100C32 86 40 80 50 80C60 80 68 86 68 100Z" fill="url(#avScarf)"/><rect x="36" y="76" width="28" height="7" rx="3.5" fill="#E8853B"/><path d="M37 79.5h26M37 82h26" stroke="#FFE3C2" stroke-width="1.3" stroke-linecap="round"/><rect x="47" y="85" width="6" height="11" rx="2" fill="#C85F1E"/><path d="M48 88h4M48 91h4" stroke="#FFE3C2" stroke-width="1" stroke-linecap="round"/></svg>
+        <img class="avatar" src="/static/avatar-96.png" srcset="/static/avatar-96.png 96w, /static/avatar-192.png 192w, /static/avatar-512.png 512w" sizes="42px" alt="Little Muse avatar">
       </span>
       <span class="agent-text">
         <span class="agent-name">Little Muse</span>
@@ -107,29 +109,42 @@
     <section class="status-card" aria-label="Agent status">
       <div class="drag-handle" aria-hidden="true"></div>
       <div class="status-head">
-        <h2 class="tab-title">Little Muse</h2>
-        <button class="icon-btn" id="status-close" aria-label="Close status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        <button class="icon-btn status-circle-btn" id="status-close" aria-label="Close status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        <button class="icon-btn status-circle-btn" id="status-share" aria-label="Share status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0-4 4m4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></svg></button>
       </div>
       <div class="status-hero">
-        <svg class="avatar" viewBox="0 0 100 100" role="img" aria-label="Little Muse avatar"><circle cx="50" cy="50" r="50" fill="url(#avBg)"/><circle cx="50" cy="44" r="26" fill="url(#avHair)"/><g fill="url(#avHair)"><circle cx="29" cy="35" r="6.5"/><circle cx="36" cy="26" r="6.5"/><circle cx="47" cy="22" r="7"/><circle cx="58" cy="23" r="7"/><circle cx="66" cy="28" r="6.5"/><circle cx="72" cy="36" r="6.5"/><circle cx="27" cy="45" r="5.5"/><circle cx="73" cy="46" r="5.5"/></g><ellipse cx="50" cy="56" rx="20" ry="22" fill="url(#avFace)"/><g fill="url(#avHair)"><circle cx="30" cy="52" r="5"/><circle cx="70" cy="52" r="5"/><circle cx="40" cy="37" r="5.5"/><circle cx="50" cy="35" r="6"/><circle cx="60" cy="37" r="5.5"/></g><circle cx="38" cy="24" r="3" fill="#FFFFFF" opacity=".18"/><path d="M39 49.5Q43 48 47 49.5" stroke="#3A2312" stroke-width="1.6" stroke-linecap="round" fill="none"/><path d="M53 49.5Q57 48 61 49.5" stroke="#3A2312" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle cx="43" cy="55" r="2.6" fill="#231408"/><circle cx="57" cy="55" r="2.6" fill="#231408"/><circle cx="43.9" cy="54.1" r=".9" fill="#FFFFFF"/><circle cx="57.9" cy="54.1" r=".9" fill="#FFFFFF"/><ellipse cx="37" cy="61" rx="4" ry="2.3" fill="#E87E6B" opacity=".55"/><ellipse cx="63" cy="61" rx="4" ry="2.3" fill="#E87E6B" opacity=".55"/><path d="M45 64Q50 68.5 55 64" stroke="#4A2410" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M32 100C32 86 40 80 50 80C60 80 68 86 68 100Z" fill="url(#avScarf)"/><rect x="36" y="76" width="28" height="7" rx="3.5" fill="#E8853B"/><path d="M37 79.5h26M37 82h26" stroke="#FFE3C2" stroke-width="1.3" stroke-linecap="round"/><rect x="47" y="85" width="6" height="11" rx="2" fill="#C85F1E"/><path d="M48 88h4M48 91h4" stroke="#FFE3C2" stroke-width="1" stroke-linecap="round"/></svg>
+        <div class="status-av-wrap">
+          <img class="avatar status-avatar" src="/static/avatar-96.png" srcset="/static/avatar-96.png 96w, /static/avatar-192.png 192w, /static/avatar-512.png 512w" sizes="96px" alt="Little Muse avatar">
+          <button class="edit-badge" id="status-edit-avatar" aria-label="Edit avatar" title="Edit avatar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3.5 20.5 7 8 19.5 4 20l.5-4L17 3.5Z"/></svg></button>
+        </div>
         <div class="status-hero-name">Little Muse</div>
-        <div class="status-hero-status"><span class="status-dot" id="status-hero-dot" aria-hidden="true"></span><span id="status-hero-status">Idle</span></div>
+        <div class="status-hero-status"><span class="bolt-badge" id="status-bolt" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></span><span id="status-hero-status">Idle</span></div>
       </div>
       <div class="seg" id="status-tabs" role="tablist" aria-label="Status sections">
         <button role="tab" data-stab="activity" aria-selected="true" aria-label="Activity">
-          <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span>Activity</span>
+          <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
         </button>
         <button role="tab" data-stab="approvals" aria-selected="false" aria-label="Approvals">
-          <svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span>Approvals</span>
+          <svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
         </button>
-        <button role="tab" data-stab="history" aria-selected="false" aria-label="History">
-          <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.6M3 4v5h5M12 7v5l3 3"/></svg><span>History</span>
+        <button role="tab" data-stab="connectors" aria-selected="false" aria-label="Connectors">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></svg>
         </button>
-        <button role="tab" data-stab="memory" aria-selected="false" aria-label="Memory">
-          <svg viewBox="0 0 24 24"><path d="M10 7.5A3.5 3.5 0 0 1 13.5 4 3.5 3.5 0 0 1 17 7.5"/><path d="M6.5 7A7 7 0 0 1 12 3.5a7 7 0 0 1 8 7c0 3.2-.7 5.6-2 7.5"/><path d="M4.5 13.5c.8 2.8 2.2 5 4.2 6.5"/><path d="M9 9.5a3 3 0 0 1 6 0v1.5c0 2.8-.8 5.5-2.5 8"/></svg><span>Memory</span>
+        <button role="tab" data-stab="memory" aria-selected="false" aria-label="Memory and soul">
+          <svg viewBox="0 0 24 24"><path d="M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M6.5 7A7 7 0 0 1 12 3.5a7 7 0 0 1 8 7c0 3.2-.7 5.6-2 7.5"/><path d="M4.5 13.5c.8 2.8 2.2 5 4.2 6.5"/><path d="M9 9.5a3 3 0 0 1 6 0v1.5c0 2.8-.8 5.5-2.5 8"/></svg>
+        </button>
+        <button role="tab" data-stab="inbox" aria-selected="false" aria-label="Inbox">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
         </button>
       </div>
-      <h3 id="status-day-title">Today</h3>
+      <button class="collapsible-head" id="status-tasks-head" aria-expanded="true">
+        <span id="status-tasks-label">Scheduled tasks</span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+      </button>
+      <button class="collapsible-head" id="status-day-title" aria-expanded="true">
+        <span>Today</span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
       <div id="status-list" role="tabpanel"></div>
       <div class="status-foot small">Status is built from your real Timeline, reminders, approvals, and memory.</div>
     </section>
@@ -140,7 +155,6 @@
     <div class="chat-wrap">
       <div class="chat-scroll">
         <div id="chat-log" aria-live="polite"></div>
-        <div id="typing-indicator" class="typing" hidden aria-hidden="true"><span></span><span></span><span></span></div>
       </div>
       <footer class="chat-footer">
         <div class="composer-note" id="composer-note-wrap" hidden><span id="chat-image-note"></span></div>
@@ -180,11 +194,13 @@
   <section class="tab" id="tab-feed" role="tabpanel">
     <h2 class="tab-title">Feed</h2>
     <div class="card prompt-card">
-      <div class="composer-field">
-        <input type="text" id="feed-prompt" placeholder="Create a feed about my interests…" aria-label="Feed prompt">
+      <div class="feed-gen-row">
+        <div class="composer-field">
+          <input type="text" id="feed-prompt" placeholder="Create a feed about my interests…" aria-label="Feed prompt">
+        </div>
+        <button class="go" id="feed-gen">Generate today’s digest</button>
       </div>
-      <div class="small">Built from memory, reminders, and inbox. With <code>LITTLEMUSE_WEB_SEARCH=true</code> it adds Ember web search under its own $0.25 / 4-per-day budget; with <code>EXA_API_KEY</code> set, Exa can be the source instead.</div>
-      <div class="actions"><button class="go" id="feed-gen">Generate today’s digest</button><span class="small" id="feed-meta"></span></div>
+      <div class="small" id="feed-meta"></div>
       <div id="feed-list" class="feed-list"></div>
     </div>
   </section>
@@ -338,10 +354,8 @@
   <!-- INBOX -->
   <section class="tab" id="tab-inbox" role="tabpanel">
     <h2 class="tab-title">Inbox</h2>
-    <div class="card">
-      <h3 class="card-title">Demo inbox (fictional — the Lin family)</h3>
-      <div id="inbox-list"></div>
-    </div>
+    <div class="small caption">Demo mailbox</div>
+    <div id="inbox-list"></div>
     <div class="card approval-queue">
       <h3 class="card-title"><span class="dot dot-blue" aria-hidden="true"></span> Approval queue</h3>
       <div class="small">Nothing leaves the app or changes data without approval. Edit, approve, or decline each proposal below.</div>
@@ -436,12 +450,12 @@
       <h3 class="card-title">Budget</h3>
       <div id="set-budget">Loading…</div>
       <div class="settings-budget-line small" id="set-budget-line"></div>
-      <div class="small">Full breakdown in the <a href="#" data-go="budget">Budget</a> tab. At 80% spent the app goes terse; at 100% it is read-only.</div>
     </div>
     <div class="card">
-      <h3 class="card-title">Connectors</h3>
-      <div class="small">All optional and off by default. Key presence is shown as yes/no — key values are never displayed.</div>
-      <div class="row"><button class="secondary" id="conn-refresh" data-label="Refresh connections">Refresh connections</button> <span class="small" id="conn-refresh-msg"></span></div>
+      <div class="card-head-row">
+        <h3 class="card-title" style="margin:0">Connectors</h3>
+        <span><button class="link-btn" id="conn-refresh" data-label="Refresh">Refresh</button> <span class="small" id="conn-refresh-msg"></span></span>
+      </div>
       <div id="conn-list" class="ios-list"></div>
     </div>
     <div class="card ios-card">
