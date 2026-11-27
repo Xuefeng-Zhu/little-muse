@@ -1224,6 +1224,56 @@ def check_browse_card(page, base, vp):
         R.record_error(vp, "browse.card.frames.done", e, page)
 
 
+def check_voice_demo(page, base, vp):
+    """Mock demo call: sheet opens, avatar alternates talk/thinking, captions show."""
+    try:
+        goto_hash(page, base, "#/chat")
+        demo = page.get_by_test_id("demo-call")
+        demo.wait_for(state="visible", timeout=8000)
+        demo.click()
+        sheet = page.get_by_test_id("voice-sheet")
+        sheet.wait_for(state="visible", timeout=8000)
+        status = page.get_by_test_id("voice-status")
+        status.wait_for(state="visible", timeout=8000)
+        # Status reaches Speaking during the scripted answer.
+        page.wait_for_function(
+            "() => document.querySelector('[data-testid=\"voice-status\"]')?.textContent?.includes('Speaking')",
+            timeout=15000)
+        # Avatar alternates between talk and thinking frames (mouth open/closed).
+        states = page.evaluate("""() => new Promise((resolve) => {
+          const seen = new Set();
+          const t0 = Date.now();
+          const iv = setInterval(() => {
+            const el = document.querySelector('[data-testid="voice-avatar"] [data-testid="avatar-illus"]');
+            seen.add(el?.getAttribute('data-state'));
+            if (seen.has('talk') && seen.has('thinking')) { clearInterval(iv); resolve([...seen]); }
+            if (Date.now() - t0 > 8000) { clearInterval(iv); resolve([...seen]); }
+          }, 50);
+        })""")
+        assert "talk" in states and "thinking" in states, f"no frame alternation: {states}"
+        # Captions appear for both sides.
+        cap_agent = page.get_by_test_id("voice-caption-agent")
+        cap_agent.wait_for(state="visible", timeout=15000)
+        assert "Hi" in (cap_agent.inner_text() or ""), "agent caption missing"
+        page.wait_for_function(
+            "() => document.querySelector('[data-testid=\"voice-caption-user\"]') !== null",
+            timeout=15000)
+        assert "cook" in (page.get_by_test_id("voice-caption-user").inner_text() or "").lower(), "user caption missing"
+        # End call -> compact voice card lands in the chat.
+        page.get_by_test_id("voice-end").click()
+        page.wait_for_timeout(1500)
+        card = page.get_by_test_id("voice-call-card").first
+        card.wait_for(state="visible", timeout=10000)
+        assert "Voice call" in (card.inner_text() or ""), "call card missing label"
+        # Captions collapsed: body hidden until expanded.
+        assert page.get_by_test_id("voice-call-card-body").count() == 0, "captions should start collapsed"
+        R.record(vp, "voice.demo.lipsync.captions.card", True,
+                 f"frames alternated {sorted(states)}, captions shown, card rendered collapsed",
+                 R.shot(page, f"voice-{vp}"))
+    except Exception as e:
+        R.record_error(vp, "voice.demo.lipsync.captions.card", e, page)
+
+
 def check_live_chat(page, base, vp, n: int):
     try:
         _, b0 = api(page, base, "/api/budget")
@@ -1254,6 +1304,7 @@ CHECKS = [
     check_reminders, check_goals, check_ideas, check_feed, check_library, check_inbox,
     check_memory, check_skills, check_timeline, check_settings_avatar, check_settings_appearance,
     check_settings_connectors_budget, check_responsive, check_browse_card,
+    check_voice_demo,
 ]
 
 
