@@ -64,7 +64,12 @@ def reset_demo(data_dir=None, db_path=None) -> dict:
     """Clear smoke residue and restore fictional Lin demo data."""
     settings = get_settings()
     data_dir = Path(data_dir) if data_dir else settings.data_dir
-    db_path = Path(db_path) if db_path else settings.db_path
+    if db_path is not None:
+        db_path = Path(db_path)
+    elif data_dir != settings.data_dir:
+        db_path = Path(data_dir) / "littlemuse.db"
+    else:
+        db_path = settings.db_path
     memory_dir = data_dir / "memory"
 
     cleared = clear_smoke_residue(db_path)
