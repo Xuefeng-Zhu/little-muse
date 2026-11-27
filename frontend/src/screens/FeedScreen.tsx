@@ -84,7 +84,7 @@ export function FeedScreen() {
     <div className="page-scroll">
       <PageHeader title="Feed" subtitle={items.length ? `${items.length} items` : 'Today’s digest'} actionLabel="↻" onAction={() => void handleGenerate()} actionBusy={gen} />
 
-      <div style={{ maxWidth: 'var(--content-max)', margin: '0 auto', width: '100%' }}>
+      <div className="feed-wrap" style={{ maxWidth: 'var(--content-max)', margin: '0 auto', width: '100%' }}>
         <form
           className="pill-input"
           onSubmit={(e) => { e.preventDefault(); if (interests.trim()) pushToast('Interests saved'); }}
@@ -98,7 +98,7 @@ export function FeedScreen() {
           />
         </form>
 
-        <div style={{ marginTop: 16 }}>
+        <div className="feed-grid" style={{ marginTop: 16 }}>
           {loading && !items.length ? <Skeleton lines={3} /> : !items.length ? (
             <EmptyState
               message="No feed yet."

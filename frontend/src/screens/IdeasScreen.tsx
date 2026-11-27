@@ -58,6 +58,7 @@ export function IdeasScreen() {
     <div className="page-scroll">
       <PageHeader title="Ideas" subtitle="Suggestions based on what I know" actionLabel="+" onAction={() => setCreateOpen(true)} />
 
+      <div className="ideas-wrap">
       <SectionLabel>You can…</SectionLabel>
       <div className="ideas-car" role="list" aria-label="Suggested starters">
         {HEROES.map((h) => (
@@ -121,6 +122,7 @@ export function IdeasScreen() {
             <span className="tile-emoji" aria-hidden="true">{t.emoji}</span><span>{t.label}</span>
           </button>
         ))}
+      </div>
       </div>
 
       <Sheet open={createOpen} onClose={() => setCreateOpen(false)} label="New idea">

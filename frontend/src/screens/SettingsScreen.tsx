@@ -28,6 +28,7 @@ export function SettingsScreen() {
   const [expanded, setExpanded] = React.useState<string | null>(null);
   const [connOut, setConnOut] = React.useState<Record<string, string>>({});
   const [busyAction, setBusyAction] = React.useState<string | null>(null);
+  const [section, setSection] = React.useState('Little Muse');
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -62,11 +63,20 @@ export function SettingsScreen() {
   const spent = budget?.spent ?? 0;
   const pct = cap ? Math.min(100, (100 * spent) / cap) : 0;
 
+  const SECTIONS = ['Little Muse', 'Model', 'Budget', 'Connectors', 'Appearance', 'Data'];
+
   return (
     <div className="page-scroll">
       <PageHeader title="Settings" />
       {loading && !budget ? <Skeleton lines={3} /> : (
-        <>
+        <div className="settings-layout">
+          <nav className="settings-nav" aria-label="Settings sections">
+            {SECTIONS.map((s) => (
+              <button key={s} type="button" className="settings-nav-item" aria-current={section === s} onClick={() => setSection(s)}>{s}</button>
+            ))}
+          </nav>
+          <div>
+          <section className="settings-section" data-name="Little Muse" data-active={section === 'Little Muse'}>
           <SectionLabel>Little Muse</SectionLabel>
           <ListGroup>
             <ListRow
@@ -76,7 +86,9 @@ export function SettingsScreen() {
               onClick={() => setAvatarPickerOpen(true)}
             />
           </ListGroup>
+          </section>
 
+          <section className="settings-section" data-name="Model" data-active={section === 'Model'}>
           <SectionLabel>Model</SectionLabel>
           <ListGroup>
             <ListRow
@@ -88,7 +100,9 @@ export function SettingsScreen() {
               subtitle={health ? `${health.provider_display || health.provider} · ${health.model}` : 'Default effort — answers are full unless budget is tight'}
             />
           </ListGroup>
+          </section>
 
+          <section className="settings-section" data-name="Budget" data-active={section === 'Budget'}>
           <SectionLabel>Budget</SectionLabel>
           <ListGroup>
             <ListRow
@@ -98,7 +112,9 @@ export function SettingsScreen() {
               onClick={() => { window.location.hash = '#/budget'; }}
             />
           </ListGroup>
+          </section>
 
+          <section className="settings-section" data-name="Connectors" data-active={section === 'Connectors'}>
           <SectionLabel right={<button className="link-btn" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? 'Refreshing…' : 'Refresh connections'}</button>}>Connectors</SectionLabel>
           <ListGroup>
             {connectors.map((c) => {
@@ -148,7 +164,9 @@ export function SettingsScreen() {
             })}
             {!connectors.length && <div className="empty">No connectors configured.</div>}
           </ListGroup>
+          </section>
 
+          <section className="settings-section" data-name="Appearance" data-active={section === 'Appearance'}>
           <SectionLabel>Appearance</SectionLabel>
           <ListGroup>
             <div style={{ padding: 12 }}>
@@ -157,12 +175,16 @@ export function SettingsScreen() {
               ]} />
             </div>
           </ListGroup>
+          </section>
 
+          <section className="settings-section" data-name="Data" data-active={section === 'Data'}>
           <SectionLabel>Data</SectionLabel>
           <ListGroup>
             <ListRow title="Reset demo data" subtitle="Clears budgets, chats, and memory edits" onClick={() => void resetDemo()} />
           </ListGroup>
-        </>
+          </section>
+          </div>
+        </div>
       )}
     </div>
   );

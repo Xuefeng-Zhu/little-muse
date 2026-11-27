@@ -1,6 +1,12 @@
 import React from 'react';
 import { Skeleton, SectionLabel, ListGroup, ListRow } from '../components/ui';
-import { fmtMoney } from '../store/store';
+import { fmtMoney, useAppStore } from '../store/store';
+
+function useAppStatus() {
+  const status = useAppStore((s) => s.status);
+  const streaming = useAppStore((s) => s.streaming);
+  return { text: streaming ? 'Working…' : status.text, working: streaming || status.statusKind === 'running' };
+}
 import { Avatar } from '../avatar/Avatar';
 import * as api from '../api';
 
@@ -24,7 +30,16 @@ function greeting(): string {
 export function HomeScreen() {
   const [data, setData] = React.useState<HomeData | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [ask, setAsk] = React.useState('');
+  const status = useAppStatus();
   const go = React.useCallback((r: string) => { window.location.hash = `#/${r}`; }, []);
+  const askChat = React.useCallback(() => {
+    const text = ask.trim();
+    if (!text) return;
+    try { sessionStorage.setItem('lm-discuss', text); } catch { /* ignore */ }
+    go('chat');
+    setAsk('');
+  }, [ask, go]);
 
   React.useEffect(() => {
     let alive = true;
@@ -70,79 +85,99 @@ export function HomeScreen() {
       </div>
       {briefingText && <p className="briefing-line">{briefingText}</p>}
 
-      {todayRows.length > 0 && (
-        <>
-          <SectionLabel>Today</SectionLabel>
-          <ListGroup>
-            {todayRows.map((i) => (
-              <ListRow
-                key={i.id}
-                leading={<span className="dot dot-green" aria-hidden="true" />}
-                title={i.title}
-                subtitle={i.kind}
-                trailing={<span className="today-time">{i.next_run ? new Date(i.next_run * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}</span>}
-                onClick={() => go('reminders')}
-              />
-            ))}
-          </ListGroup>
-        </>
-      )}
+      <div className="home-dash">
+        <div className="home-main">
+          {todayRows.length > 0 && (
+            <section className="home-today" aria-label="Today">
+              <SectionLabel>Today</SectionLabel>
+              <ListGroup>
+                {todayRows.map((i) => (
+                  <ListRow
+                    key={i.id}
+                    leading={<span className="dot dot-green" aria-hidden="true" />}
+                    title={i.title}
+                    subtitle={i.kind}
+                    trailing={<span className="today-time">{i.next_run ? new Date(i.next_run * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}</span>}
+                    onClick={() => go('reminders')}
+                  />
+                ))}
+              </ListGroup>
+            </section>
+          )}
 
-      {pending > 0 && (
-        <>
-          <SectionLabel right={<button className="link-btn" onClick={() => go('inbox')}>View inbox</button>}>Needs you</SectionLabel>
-          <ListGroup>
-            <ListRow
-              leading={<span className="dot dot-blue" aria-hidden="true" />}
-              title={`${pending} approval${pending === 1 ? '' : 's'} waiting`}
-              subtitle="Review before anything changes"
-              onClick={() => go('inbox')}
-            />
-          </ListGroup>
-        </>
-      )}
+          {goals.length > 0 && (
+            <section className="home-goals" aria-label="Goals">
+              <SectionLabel right={<button className="link-btn" onClick={() => go('goals')}>All goals</button>}>Goals</SectionLabel>
+              <ListGroup>
+                {goals.slice(0, 3).map((g) => (
+                  <ListRow
+                    key={g.id}
+                    leading={<span className="list-trailing" style={{ fontWeight: 600 }}>{g.progress}%</span>}
+                    title={g.title}
+                    trailing={<span className="goalbar" style={{ width: 72, margin: 0 }}><span style={{ width: `${g.progress}%`, display: 'block', height: '100%', background: 'var(--green)', borderRadius: 2 }} /></span>}
+                    onClick={() => go('goals')}
+                  />
+                ))}
+              </ListGroup>
+            </section>
+          )}
 
-      {goals.length > 0 && (
-        <>
-          <SectionLabel right={<button className="link-btn" onClick={() => go('goals')}>All goals</button>}>Goals</SectionLabel>
-          <ListGroup>
-            {goals.slice(0, 3).map((g) => (
-              <ListRow
-                key={g.id}
-                leading={<span className="list-trailing" style={{ fontWeight: 600 }}>{g.progress}%</span>}
-                title={g.title}
-                trailing={<span className="goalbar" style={{ width: 72, margin: 0 }}><span style={{ width: `${g.progress}%`, display: 'block', height: '100%', background: 'var(--green)', borderRadius: 2 }} /></span>}
-                onClick={() => go('goals')}
-              />
-            ))}
-          </ListGroup>
-        </>
-      )}
+          {feed.length > 0 && (
+            <section className="home-feed" aria-label="Latest from Feed">
+              <SectionLabel right={<button className="link-btn" onClick={() => go('feed')}>All feed</button>}>Latest from Feed</SectionLabel>
+              <ListGroup>
+                {feed.map((f, idx) => (
+                  <ListRow key={idx} title={f.title} onClick={() => go('feed')} />
+                ))}
+              </ListGroup>
+            </section>
+          )}
+        </div>
 
-      {feed.length > 0 && (
-        <>
-          <SectionLabel right={<button className="link-btn" onClick={() => go('feed')}>All feed</button>}>Latest from Feed</SectionLabel>
-          <ListGroup>
-            {feed.map((f, idx) => (
-              <ListRow key={idx} title={f.title} onClick={() => go('feed')} />
-            ))}
-          </ListGroup>
-        </>
-      )}
-
-      <SectionLabel>Budget</SectionLabel>
-      <ListGroup>
-        <ListRow
-          title={`${fmtMoney(b.spent)} of ${fmtMoney(cap)}`}
-          subtitle={`${Number(b.cache_hit_pct || 0).toFixed(0)}% cached`}
-          trailing={
-            <span className="budget-ring-sm" role="img" aria-label={`Budget ${pct.toFixed(0)}% used`}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className="ring-fg" cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg>
+        <div className="home-side">
+          <section className="card home-ava-card" aria-label="Little Muse">
+            <Avatar size="sm" />
+            <span className="agent-text">
+              <span className="agent-name">Little Muse</span>
+              <span className="agent-status"><span className={`status-dot${status.working ? ' working' : ''}`} aria-hidden="true" /><span>{status.text}</span></span>
             </span>
-          }
-          onClick={() => go('budget')}
-        />
-      </ListGroup>
+          </section>
+          <form className="home-ask" onSubmit={(e) => { e.preventDefault(); askChat(); }}>
+            <input type="text" placeholder="Ask Little Muse…" aria-label="Ask Little Muse" value={ask} onChange={(e) => setAsk(e.target.value)} />
+            <button type="submit" className="go" disabled={!ask.trim()}>Ask</button>
+          </form>
+
+          {pending > 0 && (
+            <section className="home-needs" aria-label="Needs you">
+              <SectionLabel right={<button className="link-btn" onClick={() => go('inbox')}>View inbox</button>}>Needs you</SectionLabel>
+              <ListGroup>
+                <ListRow
+                  leading={<span className="dot dot-blue" aria-hidden="true" />}
+                  title={`${pending} approval${pending === 1 ? '' : 's'} waiting`}
+                  subtitle="Review before anything changes"
+                  onClick={() => go('inbox')}
+                />
+              </ListGroup>
+            </section>
+          )}
+
+          <section className="home-budget" aria-label="Budget">
+            <SectionLabel>Budget</SectionLabel>
+            <ListGroup>
+              <ListRow
+                title={`${fmtMoney(b.spent)} of ${fmtMoney(cap)}`}
+                subtitle={`${Number(b.cache_hit_pct || 0).toFixed(0)}% cached`}
+                trailing={
+                  <span className="budget-ring-sm" role="img" aria-label={`Budget ${pct.toFixed(0)}% used`}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className="ring-fg" cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg>
+                  </span>
+                }
+                onClick={() => go('budget')}
+              />
+            </ListGroup>
+          </section>
+        </div>
+      </div>
     </div>
   );
 }
