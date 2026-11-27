@@ -649,7 +649,7 @@ def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None
             snap = browse.wait(job)
             if snap.get("status") == "error":
                 return f"Browse failed: {snap.get('error') or 'unknown error'}"
-            src = snap.get("current_url") or start_url or ""
+            src = snap.get("source") or snap.get("current_url") or start_url or ""
             text = (snap.get("summary") or "").strip()
             return f"Browse result (source: {src}):\n{text}\nSource: {src}"
         return f"Unknown tool: {name}"
@@ -681,7 +681,8 @@ def _effort_for(message: str, decision: dict | None) -> str:
 def _base_messages(store, message: str, history: list | None, *,
                    skills=None, decision: dict | None = None,
                    image_data_uri: str | None = None, no_tools: bool = False,
-                   voice_mode: bool = False) -> list:
+                   voice_mode: bool = False,
+                   document_context: str | None = None) -> list:
     messages = [{
         "role": "system",
         "content": LITE_SYSTEM if no_tools else AGENT_SYSTEM,
@@ -702,6 +703,8 @@ def _base_messages(store, message: str, history: list | None, *,
             })
     if context:
         messages.append({"role": "system", "content": context})
+    if document_context:
+        messages.append({"role": "system", "content": "Attached document text (context for this turn only):\n" + document_context})
     for item in history or []:
         messages.append({"role": item["role"], "content": item["content"]})
     if image_data_uri:
@@ -734,12 +737,14 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
              scheduler=None, approvals=None, bucket: str | None = None,
              skills=None, file_library=None, artifacts=None,
              image_data_uri: str | None = None, goals=None, avatar_store=None,
-             browse=None, user_settings=None, voice_mode: bool = False) -> dict:
+             browse=None, user_settings=None, voice_mode: bool = False,
+             document_context: str | None = None) -> dict:
     """Run one chat turn with at most max_steps tool executions."""
     effort = _effort_for(message, decision)
     messages = _base_messages(store, message, history, skills=skills,
                               decision=decision, image_data_uri=image_data_uri,
-                              voice_mode=voice_mode)
+                              voice_mode=voice_mode,
+                              document_context=document_context)
 
     cost = 0.0
     usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
@@ -800,7 +805,8 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
                     scheduler=None, approvals=None, bucket: str | None = None,
                     skills=None, file_library=None, artifacts=None,
                     image_data_uri: str | None = None, goals=None, avatar_store=None,
-                    browse=None, user_settings=None):
+                    browse=None, user_settings=None,
+                    document_context: str | None = None):
     """Streaming twin of run_turn: yields text deltas, returns the result dict.
 
     Every model call streams through EmberClient.chat_stream (same caps);
@@ -815,7 +821,8 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
     answer starts. Only the final step's deltas are yielded as strings."""
     effort = _effort_for(message, decision)
     messages = _base_messages(store, message, history, skills=skills,
-                              decision=decision, image_data_uri=image_data_uri)
+                              decision=decision, image_data_uri=image_data_uri,
+                              document_context=document_context)
     cost = 0.0
     usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
     steps = 0
@@ -909,7 +916,8 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
                 bucket: str | None = None, skills=None, file_library=None,
                 artifacts=None, image_data_uri: str | None = None, goals=None,
                 avatar_store=None, browse=None, user_settings=None,
-                voice_mode: bool = False) -> dict:
+                voice_mode: bool = False,
+                document_context: str | None = None) -> dict:
     """Full chat path: route, then agent loop or no-tools call.
 
     Any turn that may depend on household facts (memory_query intent, or
@@ -936,12 +944,14 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
             skills=skills, file_library=file_library, artifacts=artifacts,
             image_data_uri=image_data_uri, goals=goals, avatar_store=avatar_store,
             browse=browse, user_settings=user_settings, voice_mode=voice_mode,
+            document_context=document_context,
         )
         result["intent"] = decision["intent"]
         return result
     messages = _base_messages(
         store, message, history, skills=skills, decision=decision,
         image_data_uri=image_data_uri, no_tools=True,
+        document_context=document_context,
     )
     with client.turn_scope():
         res = client.chat(
@@ -960,6 +970,7 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
             artifacts=artifacts, image_data_uri=image_data_uri,
             goals=goals, avatar_store=avatar_store,
             browse=browse, user_settings=user_settings,
+            document_context=document_context,
         )
         usage = dict(full.get("usage") or {})
         for key in ("input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens"):

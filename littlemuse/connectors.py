@@ -593,6 +593,75 @@ def vocal_bridge_from_env(env=None, gateway_map=None) -> SpeechToText | None:
 
 # --- AgentMail: inboxes + messages (sending stays approval-gated) -------------
 
+# --- Hugging Face Whisper (dictation + audio attachments, gateway only) -----
+
+class WhisperUnavailable(Exception):
+    """The huggingface gateway connector is not discovered."""
+
+
+class FakeWhisper:
+    """Offline fake: returns fixed text. Tests only; never hits network."""
+
+    via_gateway = False
+
+    def __init__(self, text: str = "hello from whisper"):
+        self.text = text
+        self.calls: list = []
+
+    def transcribe(self, audio: bytes, content_type: str = "audio/webm") -> str:
+        self.calls.append((bytes(audio), content_type))
+        return self.text
+
+
+WHISPER_MODEL_PATH = "/models/openai/whisper-large-v3-turbo"
+WHISPER_ROUTER_PATH = "/hf-inference/models/openai/whisper-large-v3-turbo"
+
+
+class HuggingFaceWhisper:
+    """Whisper transcription via the Fly gateway connector ``huggingface``.
+
+    POST {base}/models/openai/whisper-large-v3-turbo with the raw audio
+    bytes and the audio's Content-Type; if that route 403s, retry the
+    router form POST {base}/hf-inference/models/openai/whisper-large-v3-turbo.
+    No auth header: the gateway injects credentials. Tests fake the
+    ``_post`` transport (no live calls).
+    """
+
+    via_gateway = True
+
+    def __init__(self, base_url: str):
+        self.base_url = base_url.rstrip("/")
+
+    @staticmethod
+    def _post(url: str, audio: bytes, content_type: str):
+        import httpx
+
+        return httpx.post(url, content=audio,
+                          headers={"Content-Type": content_type}, timeout=60.0)
+
+    def transcribe(self, audio: bytes,
+                   content_type: str = "audio/webm") -> str:
+        if not audio:
+            raise ValueError("Audio is empty.")
+        resp = self._post(self.base_url + WHISPER_MODEL_PATH, audio, content_type)
+        if resp.status_code == 403:
+            resp = self._post(self.base_url + WHISPER_ROUTER_PATH, audio,
+                              content_type)
+        resp.raise_for_status()
+        data = resp.json()
+        if isinstance(data, dict):
+            return str(data.get("text") or "")
+        return str(data or "")
+
+
+def huggingface_whisper_from_env(env=None, gateway_map=None) -> HuggingFaceWhisper | None:
+    """Gateway connector only; None when the huggingface connector is absent."""
+    base = _gw_base("huggingface", gateway_map)
+    if not base:
+        return None
+    return HuggingFaceWhisper(base_url=base)
+
+
 class AgentMailLimitExceeded(Exception):
     """Raised on 403 limit_exceeded when creating an inbox."""
 

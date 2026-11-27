@@ -152,6 +152,44 @@ def _looks_sensitive(url: str) -> bool:
                                 "cart", "payment", "purchase"))
 
 
+_FOOTER_WORDS = ("privacy", "policy", "terms", "footer", "cookie",
+                 "legal", "accessibility", "sitemap", "about-us")
+
+
+def _looks_footer(url: str, text: str = "") -> bool:
+    """Footer/policy links never carry answer facts."""
+    u = (url or "").lower()
+    return any(w in u for w in _FOOTER_WORDS)
+
+
+_PRICE_WORDS = ("$", "price", "cost", "in stock", "out of stock", "add to cart",
+                "sale", "discount", "hours", "open", "closed", "available")
+
+
+def pick_source(chunks: list) -> str:
+    """Pick the URL whose extracted text the answer came from.
+
+    ``chunks`` is [(url, text), ...] in visit order. Prefers the page where
+    product/price-like text was found; never footer/policy URLs.
+    """
+    best, best_score = "", -1
+    for url, text in chunks:
+        u = url or ""
+        if not u or _looks_footer(u):
+            continue
+        score = 0
+        t = (text or "").lower()
+        if any(w in t for w in _PRICE_WORDS):
+            score += 2
+        if len(t) > 200:
+            score += 1
+        if score > best_score:
+            best, best_score = u, score
+    if best:
+        return best
+    return next((u for u, _ in chunks if u), "")
+
+
 # --- fake browser (offline UI / e2e / tests) ---------------------------------
 
 def _fake_jpeg(text: str) -> str:
@@ -224,7 +262,7 @@ def execute_real(connect_url: str, steps: list, on_event, *,
     from playwright.sync_api import sync_playwright
 
     deadline = time.monotonic() + wall
-    texts: list[str] = []
+    chunks: list[tuple[str, str]] = []  # (page URL, extracted text) per read
     actions = 0
     visited_host = ""
     final_url = ""
@@ -321,7 +359,7 @@ def execute_real(connect_url: str, steps: list, on_event, *,
                                 href = link.get_attribute("href") or ""
                                 if not href or href.startswith(("#", "javascript:", "mailto:")):
                                     continue
-                                if _looks_sensitive(href):
+                                if _looks_sensitive(href) or _looks_footer(href):
                                     continue
                                 if _same_host(_host(href), _host(page.url)) or not visited_host:
                                     target = href
@@ -347,7 +385,7 @@ def execute_real(connect_url: str, steps: list, on_event, *,
                     on_event({"type": "step", "text": "Reading prices", "url": page.url})
                     t = _extract_text(page)
                     if t:
-                        texts.append(t)
+                        chunks.append((page.url, t))
                         _shot()
         finally:
             try:
@@ -360,8 +398,9 @@ def execute_real(connect_url: str, steps: list, on_event, *,
             except Exception:
                 pass
 
-    summary = "\n".join(texts)[:PAGE_TEXT_CAP] or "Finished browsing (no text extracted)."
-    return {"summary": summary, "url": final_url, "text": summary, "source": final_url}
+    source = pick_source(chunks) or final_url
+    summary = "\n".join(t for _, t in chunks)[:PAGE_TEXT_CAP] or "Finished browsing (no text extracted)."
+    return {"summary": summary, "url": source, "text": summary, "source": source}
 
 
 # --- job manager (SSE source of truth) ---------------------------------------
@@ -378,6 +417,7 @@ class BrowseJob:
         self.current_url = start_url or ""
         self.last_frame = ""
         self.summary = ""
+        self.source = ""
         self.error = ""
         self._lock = threading.Lock()
         self._queue: queue.Queue = queue.Queue()
@@ -396,6 +436,8 @@ class BrowseJob:
             elif ev.get("type") == "done":
                 self.status = "done"
                 self.summary = str(ev.get("summary") or "")
+                if ev.get("source"):
+                    self.source = str(ev["source"])
                 if ev.get("frame"):
                     self.last_frame = str(ev["frame"])
             elif ev.get("type") == "error":
@@ -411,7 +453,7 @@ class BrowseJob:
                 "current_url": self.current_url,
                 "has_frame": bool(self.last_frame),
                 "last_frame": self.last_frame if self.status == "done" else "",
-                "summary": self.summary, "error": self.error,
+                "summary": self.summary, "source": self.source, "error": self.error,
                 "events": list(self.events),
             }
 
@@ -488,7 +530,8 @@ class BrowseManager:
                 summary = "(browse stopped at the 120s limit) " + summary
             with job._lock:
                 last = job.last_frame
-            job.emit({"type": "done", "summary": summary, "url": result.get("url") or job.start_url or "",
+            job.emit({"type": "done", "summary": summary, "url": result.get("source") or result.get("url") or job.start_url or "",
+                      "source": result.get("source") or "",
                       "frame": last})
         except Exception as exc:
             job.emit({"type": "error", "message": f"Browse failed: {exc}"})

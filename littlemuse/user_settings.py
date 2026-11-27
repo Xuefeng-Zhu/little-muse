@@ -18,6 +18,7 @@ DEFAULTS = {
     "agentmail_display_name": None,
     "voice_max_call_seconds": 600,
     "voice_auto_end": True,
+    "dictation_engine": "auto",  # auto | browser | whisper
 }
 
 

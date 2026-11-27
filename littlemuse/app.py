@@ -95,8 +95,14 @@ WEB_DIR = Path(__file__).parent / "web"
 
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = ""
     image: str | None = None  # data URI; downscaled before the model call
+    context: str | None = None  # extracted attachment text, this turn only
+
+
+class AttachmentRequest(BaseModel):
+    name: str = ""
+    data: str = ""  # data URI or base64 file bytes
 
 
 class VoiceTokenRequest(BaseModel):
@@ -198,6 +204,7 @@ class UserSettingsRequest(BaseModel):
     browse_enabled: bool | None = None
     approval_policy: dict | None = None
     agentmail_inbox_id: str | None = None
+    dictation_engine: str | None = None
 
 
 class MilestoneRequest(BaseModel):
@@ -598,7 +605,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     @app.post("/api/chat")
     def chat(body: ChatRequest):
         message = (body.message or "").strip()
-        if not message and not body.image:
+        if not message and not body.image and not body.context:
             return JSONResponse({"error": "Message is empty."}, status_code=400)
         try:
             image_uri = _downscale_image(body.image)
@@ -611,6 +618,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     skills=skills, file_library=file_library, artifacts=artifacts,
                     image_data_uri=image_uri, goals=goals, avatar_store=avatar_store,
                     browse=browse, user_settings=user_settings,
+                    document_context=(body.context or None),
                 )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
@@ -680,7 +688,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     @app.post("/api/chats/{chat_id}/messages")
     def post_chat_message(chat_id: int, body: ChatRequest):
         message = (body.message or "").strip()
-        if not message:
+        if not message and not body.image and not body.context:
             return JSONResponse({"error": "Message is empty."}, status_code=400)
         if chats.get(chat_id) is None:
             return JSONResponse({"error": "chat not found"}, status_code=404)
@@ -698,6 +706,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     skills=skills, file_library=file_library, artifacts=artifacts,
                     image_data_uri=image_uri, goals=goals, avatar_store=avatar_store,
                     browse=browse, user_settings=user_settings,
+                    document_context=(body.context or None),
                 )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
@@ -751,11 +760,11 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             with inflight["lock"]:
                 inflight["streams"] = inflight.get("streams", 0) + 1
             try:
-                yield from _gen(chat_id, message, history, image_uri, _release)
+                yield from _gen(chat_id, message, history, image_uri, _release, body.context or None)
             finally:
                 _release()
 
-        def _gen(chat_id: int, message: str, history: list, image_uri: str | None, _release):
+        def _gen(chat_id: int, message: str, history: list, image_uri: str | None, _release, document_context: str | None = None):
             try:
                 decision = route(message, client, skills=skills)
             except BudgetRefused as exc:
@@ -771,6 +780,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     skills=skills, file_library=file_library, artifacts=artifacts,
                     image_data_uri=image_uri, goals=goals, avatar_store=avatar_store,
                     browse=browse, user_settings=user_settings,
+                    document_context=document_context,
                 )
                 while True:
                     try:
@@ -1498,6 +1508,48 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
 
         return {"day": day or today_iso()}
 
+    # -- chat attachments + dictation (Whisper via huggingface gateway) -------
+    @app.post("/api/chat/attachments/document")
+    def attachment_document(body: AttachmentRequest):
+        from . import attachments as att
+
+        name = (body.name or "attachment").strip() or "attachment"
+        if not att.is_document(name):
+            return JSONResponse({"error": "Unsupported document type."}, status_code=400)
+        try:
+            raw, _media = att.decode_data_uri(body.data or "")
+            text = att.document_context(name, raw, client)
+        except (ValueError, Exception) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return {"name": name, "text": text}
+
+    @app.post("/api/dictation/transcribe")
+    async def dictation_transcribe(file: UploadFile):
+        from . import attachments as att
+        from .connectors import huggingface_whisper_from_env
+
+        name = (file.filename or "audio.webm").strip() or "audio.webm"
+        if not att.is_audio(name):
+            return JSONResponse({"error": "Unsupported audio type."}, status_code=400)
+        raw = await file.read()
+        if not raw:
+            return JSONResponse({"error": "Audio is empty."}, status_code=400)
+        whisper = huggingface_whisper_from_env()
+        if whisper is None:
+            return JSONResponse({"error": "Whisper is not connected.", "available": False}, status_code=503)
+        try:
+            text = whisper.transcribe(raw, att.audio_content_type(name, file.content_type or "audio/webm"))
+        except Exception as exc:
+            return JSONResponse({"error": f"Transcription failed: {exc}"}, status_code=502)
+        return {"text": text}
+
+    @app.get("/api/dictation/status")
+    def dictation_status():
+        from .connectors import huggingface_whisper_from_env
+
+        whisper = huggingface_whisper_from_env()
+        return {"whisper_available": whisper is not None}
+
     # -- budget (M1) ------------------------------------------------------------
     @app.get("/api/budget")
     def budget():
@@ -1524,6 +1576,8 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             "agentmail_inbox_id": cfg.get("agentmail_inbox_id"),
             "agentmail_email": cfg.get("agentmail_email"),
             "agentmail_display_name": cfg.get("agentmail_display_name"),
+            "dictation_engine": cfg.get("dictation_engine") or "auto",
+            "whisper_available": bool(gateway.get_base_url("huggingface")),
         }
 
     @app.get("/api/user-settings")
@@ -1537,6 +1591,8 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             patch["browse_enabled"] = bool(body.browse_enabled)
         if body.approval_policy is not None:
             patch["approval_policy"] = body.approval_policy
+        if body.dictation_engine in ("auto", "browser", "whisper"):
+            patch["dictation_engine"] = body.dictation_engine
         if patch:
             user_settings.update(patch)
         return _settings_payload()
