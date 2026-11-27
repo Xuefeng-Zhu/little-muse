@@ -29,3 +29,7 @@ npx remotion still LittleMuseDemo out/stills/frame-700.png \
 ```
 
 Stills for every scene live in `out/stills/` (`frame-{n}.png`).
+
+## Note: render to /tmp, then copy
+
+The workspace filesystem (JuiceFS) fails Remotion's final faststart pass ("Error writing trailer: Input/output error"). Render to `/tmp/little-muse-demo.mp4` and copy the file into `out/` afterwards. If a render already died at that step, the full encode is in `/tmp/remotion-*/remotion-stitch-temp-dir/fast-start-intermediate.remotion-in-progress`. Remux it with `ffmpeg -i <that> -c copy -movflags +faststart /tmp/little-muse-demo.mp4`.
