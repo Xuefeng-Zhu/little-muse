@@ -61,6 +61,15 @@ export function InboxScreen() {
 
   React.useEffect(() => { void load(); }, [load]);
 
+  // Desktop: keep the detail pane populated — select the first actionable item.
+  React.useEffect(() => {
+    if (loading || detailEmail || detailApproval) return;
+    if (!Boolean(window.matchMedia?.('(min-width: 1024px)').matches)) return;
+    const firstPending = approvals.find((a) => a.status === 'pending');
+    if (firstPending) { setDetailApproval(firstPending); return; }
+    if (emails.length) setDetailEmail(emails[0] as Email);
+  }, [loading, approvals, emails, detailEmail, detailApproval]);
+
   const draftReply = (e: Email) => {
     window.location.hash = '#/chat';
     setTimeout(() => {
@@ -84,7 +93,7 @@ export function InboxScreen() {
           <SectionLabel>Needs you</SectionLabel>
           <ListGroup><div id="approval-list" style={{ display: 'contents' }}>
             {pending.map((a) => (
-              <div key={a.id} className="list-row" role="button" tabIndex={0} onClick={() => setDetailApproval(a)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetailApproval(a); } }} style={{ cursor: 'pointer' }}>
+              <div key={a.id} className={`list-row${detailApproval?.id === a.id ? ' is-selected' : ''}`} role="button" tabIndex={0} onClick={() => { setDetailApproval(a); setDetailEmail(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetailApproval(a); setDetailEmail(null); } }} style={{ cursor: 'pointer' }}>
                 <span className="list-leading" aria-hidden="true"><span className="dot dot-blue" /></span>
                 <span className="list-main">
                   <span className="list-title">#{a.id} {a.kind}: {a.title}</span>
@@ -104,7 +113,7 @@ export function InboxScreen() {
         ) : (
           <ListGroup>
             {emails.map((e, idx) => (
-              <div key={idx} className="list-row" role="button" tabIndex={0} onClick={() => setDetailEmail(e)} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setDetailEmail(e); } }} style={{ cursor: 'pointer', minHeight: 64 }}>
+              <div key={idx} className={`list-row${detailEmail === e ? ' is-selected' : ''}`} role="button" tabIndex={0} onClick={() => { setDetailEmail(e); setDetailApproval(null); }} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setDetailEmail(e); setDetailApproval(null); } }} style={{ cursor: 'pointer', minHeight: 64 }}>
                 <span className="list-leading" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 20, background: 'var(--surface2)', fontWeight: 700, fontSize: 16 }}>{initialOf(friendlySender(e.from_addr))}</span>
                 <span className="list-main">
                   <span className="inbox-top">
@@ -143,7 +152,7 @@ export function InboxScreen() {
   ) : detailApproval ? (
     <ApprovalBody approval={detailApproval} onChange={load} onRefresh={refreshAll} onHappy={triggerHappy} />
   ) : (
-    <div className="empty">Select a message to read.</div>
+    <EmptyState message={emails.length || pending.length ? 'Select a message to read.' : 'Nothing needs you right now.'} actionLabel={emails.length || pending.length ? undefined : 'Open chat'} onAction={emails.length || pending.length ? undefined : () => { window.location.hash = '#/chat'; }} />
   );
 
   return (

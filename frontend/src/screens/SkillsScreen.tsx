@@ -30,6 +30,18 @@ export function SkillsScreen() {
 
   React.useEffect(() => { void load(); }, [load]);
 
+  // Desktop: keep the detail pane populated with the first skill.
+  React.useEffect(() => {
+    if (loading || selected || !skills.length) return;
+    if (!Boolean(window.matchMedia?.('(min-width: 1024px)').matches)) return;
+    const first = skills[0] as SkillMeta;
+    setSelected(first); setEditMode(false);
+    api.getSkill(first.name).then((full) => {
+      const content = full.body ? `---\nname: ${full.name}\ndescription: ${full.description}\ntriggers: [${(full.triggers || []).join(', ')}]\n---\n\n${full.body}` : '';
+      setEditor(content);
+    }).catch(() => setEditor(''));
+  }, [loading, skills, selected]);
+
   React.useEffect(() => {
     if (selected) {
       const found = skills.find((s) => s.name === selected.name);
@@ -87,7 +99,7 @@ export function SkillsScreen() {
       <SectionLabel>{label}</SectionLabel>
       <ListGroup>
         {items.map((s) => (
-          <div key={s.name} className="list-row" role="button" tabIndex={0} onClick={() => void open(s)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void open(s); } }} style={{ cursor: 'pointer' }}>
+          <div key={s.name} className={`list-row${selected?.name === s.name ? ' is-selected' : ''}`} role="button" tabIndex={0} onClick={() => void open(s)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void open(s); } }} style={{ cursor: 'pointer' }}>
             <span className="list-main">
               <span className="list-title">{titleCase(s.name)}</span>
               <span className="list-sub">{s.description}</span>
@@ -118,7 +130,7 @@ export function SkillsScreen() {
         <div className="two-pane-detail">
           {selected ? (
             <SkillBody skill={selected} editor={editor} msg={msg} editMode={editMode} onEdit={() => setEditMode(true)} onSave={() => void save()} onDelete={() => void del()} onRun={() => void runInChat(selected)} onEditor={(t) => setEditor(t)} onCancel={() => setEditMode(false)} />
-          ) : <div className="empty">Select a skill to open it.</div>}
+          ) : <EmptyState message={skills.length ? 'Select a skill to open it.' : 'No skills yet.'} actionLabel={skills.length ? undefined : 'New skill'} onAction={skills.length ? undefined : () => { setEditor('---\nname: my-skill\ndescription: What it does.\ntriggers: [phrase one, phrase two]\n---\n\nPlaybook body…'); setCreateOpen(true); }} />}
         </div>
       </div>
 

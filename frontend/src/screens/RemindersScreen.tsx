@@ -59,6 +59,13 @@ export function RemindersScreen() {
 
   React.useEffect(() => { void load(); }, [load]);
 
+  // Desktop: keep the detail pane populated with the first reminder.
+  React.useEffect(() => {
+    if (loading || detail || !items.length) return;
+    if (!Boolean(window.matchMedia?.('(min-width: 1024px)').matches)) return;
+    setDetail(items[0] as Item);
+  }, [loading, items, detail]);
+
   React.useEffect(() => {
     if (detail) {
       const found = items.find((i) => i.id === detail.id);
@@ -153,7 +160,7 @@ export function RemindersScreen() {
       <div className="two-pane">
         <div className="two-pane-list">{listPane}</div>
         <div className="two-pane-detail">
-          {detail ? <ReminderBody item={detail} onChange={load} /> : <div className="empty">Select a reminder to see details.</div>}
+          {detail ? <ReminderBody item={detail} onChange={load} /> : <EmptyState message={items.length ? 'Select a reminder to see details.' : 'No reminders yet.'} actionLabel={items.length ? undefined : 'New reminder'} onAction={items.length ? undefined : () => setCreateOpen(true)} />}
         </div>
       </div>
 

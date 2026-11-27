@@ -72,6 +72,15 @@ export function MemoryScreen() {
 
   React.useEffect(() => { void load(); }, [load]);
 
+  // Desktop: keep the detail pane populated with the first file.
+  React.useEffect(() => {
+    if (loading || selected || !files.length) return;
+    if (!Boolean(window.matchMedia?.('(min-width: 1024px)').matches)) return;
+    const first = files[0] as string;
+    setSelected(first); setEditMode(false);
+    api.getMemoryFile(first).then((d) => { setContent(d.content || ''); setEditText(d.content || ''); }).catch(() => setContent(''));
+  }, [loading, files, selected]);
+
   const openFile = async (path: string) => {
     setSelected(path); setEditMode(false);
     try { const d = await api.getMemoryFile(path); setContent(d.content || ''); setEditText(d.content || ''); } catch { setContent(''); }
@@ -124,7 +133,7 @@ export function MemoryScreen() {
           <SectionLabel right={<span>{g.items.length}</span>}>{g.label}</SectionLabel>
           <ListGroup>
             {g.items.map((f) => (
-              <div key={f} className={`list-row${f === selected ? ' active' : ''}`} role="button" tabIndex={0} onClick={() => void openFile(f)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openFile(f); } }} style={{ cursor: 'pointer' }}>
+              <div key={f} className={`list-row${f === selected ? ' active is-selected' : ''}`} role="button" tabIndex={0} onClick={() => void openFile(f)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openFile(f); } }} style={{ cursor: 'pointer' }}>
                 <span className="list-main"><span className="list-title">{humanName(f)}</span>{previews[f] && <span className="list-sub">{previews[f]}</span>}</span>
                 <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
               </div>
@@ -137,7 +146,7 @@ export function MemoryScreen() {
 
   const pane = selected ? (
     <MemoryBody path={selected} content={content} editMode={editMode} editText={editText} onEditChange={setEditText} onEdit={() => { setEditText(content); setEditMode(true); }} onSave={() => void saveEdit()} onCancel={() => setEditMode(false)} />
-  ) : <div className="empty">Select a file to view.</div>;
+  ) : <EmptyState message={files.length ? 'Select a file to view.' : 'No memory yet.'} actionLabel={files.length ? undefined : 'Remember a fact'} onAction={files.length ? undefined : () => setWriteOpen(true)} />;
 
   return (
     <div className="page-scroll">

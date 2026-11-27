@@ -43,6 +43,20 @@ export function LibraryScreen() {
 
   React.useEffect(() => { void load(); }, [load]);
 
+  // Desktop: keep the detail pane populated with the first artifact.
+  React.useEffect(() => {
+    if (loading || detail || tab !== 'artifacts' || !arts.length) return;
+    if (!Boolean(window.matchMedia?.('(min-width: 1024px)').matches)) return;
+    const a = arts[0] as Artifact;
+    setDetail(a);
+    setPreview(null);
+    if (a.kind === 'html' || a.kind === 'pdf') {
+      setPreview(<iframe src={`/api/artifacts/${a.id}/preview`} style={{ width: '100%', height: 420, border: '1px solid var(--line)', borderRadius: 12 }} title={`Preview ${a.title}`} />);
+    } else {
+      api.getArtifactPreview(a.id).then((j) => { const outline = (j as { outline?: unknown }).outline ?? j; setPreview(<pre style={{ whiteSpace: 'pre-wrap', background: 'var(--surface2)', borderRadius: 12, padding: 12 }}>{JSON.stringify(outline, null, 2)}</pre>); }).catch(() => setPreview(<div className="empty">Preview unavailable.</div>));
+    }
+  }, [loading, arts, detail, tab]);
+
   const create = async () => {
     const r = await api.createArtifact(formTitle.trim(), formKind, formPrompt.trim()) as { error?: string };
     if (r.error) { pushToast(r.error); return; }
@@ -85,6 +99,27 @@ export function LibraryScreen() {
 
   const listPane = (
     <>
+      <SegmentedControl label="Library sections" value={tab} onChange={(v) => setTab(v as 'artifacts' | 'media')} options={[
+        { value: 'artifacts', label: 'Artifacts' }, { value: 'media', label: 'Media' },
+      ]} />
+      {tab === 'media' && (
+        <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="pill-input">
+            <input type="text" placeholder="Search my files…" value={fileQ} onChange={(e) => setFileQ(e.target.value)} aria-label="Search files" onKeyDown={(e) => { if (e.key === 'Enter') void search(); }} />
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input type="file" accept=".pdf,.docx,.txt,.md" ref={fileInputRef} aria-label="File to upload" style={{ flex: 1, minWidth: 0 }} />
+            <button className="go" onClick={() => void upload()}>Upload</button>
+          </div>
+          {fileMsg && <div className="small">{fileMsg}</div>}
+          <ListGroup>
+            {fileResults.map((r, i) => (
+              <div key={i} className="list-row"><span className="list-main"><span className="list-title">[{r.citation}]</span><span className="list-sub">{r.snippet}</span></span></div>
+            ))}
+          </ListGroup>
+        </div>
+      )}
+      <div style={{ marginTop: 12 }}>
       {loading && !arts.length && !files.length ? <Skeleton lines={3} /> : (
         tab === 'artifacts' ? (
           !arts.length ? (
@@ -103,7 +138,7 @@ export function LibraryScreen() {
               {arts.map((a) => {
                 const meta = a.created_at ? new Date(a.created_at * 1000).toLocaleDateString() : '';
                 return (
-                  <div key={a.id} className="list-row" role="button" tabIndex={0} onClick={() => void openDetail(a)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openDetail(a); } }} style={{ cursor: 'pointer' }}>
+                  <div key={a.id} className={`list-row${detail?.id === a.id ? ' is-selected' : ''}`} role="button" tabIndex={0} onClick={() => void openDetail(a)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openDetail(a); } }} style={{ cursor: 'pointer' }}>
                     <span className="file-type-icon" aria-hidden="true">{({ pdf: 'PDF', docx: 'DOC', xlsx: 'XLS', pptx: 'PPT', html: 'HTML' } as Record<string, string>)[a.kind] || 'DOC'}</span>
                     <span className="list-main">
                       <span className="list-title">{a.title || `Artifact #${a.id}`}</span>
@@ -133,41 +168,37 @@ export function LibraryScreen() {
           )
         )
       )}
+      </div>
     </>
+  );
+
+  const detailPane = detail ? (
+    <ArtifactBody detail={detail} preview={preview} onShare={(a) => void share(a)} />
+  ) : tab === 'media' ? (
+    <div className="empty">Files appear here after you upload them.</div>
+  ) : !arts.length ? (
+    <div>
+      <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>No artifacts yet</h2>
+      <p className="small">Generate one of these to get started.</p>
+      <div className="lib-detail-examples" style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+        {EXAMPLES.map((ex) => (
+          <button key={ex.title} type="button" className="list-row" onClick={() => { setFormTitle(ex.title); setFormKind(ex.kind); setFormPrompt(ex.prompt); setCreateOpen(true); }} style={{ textAlign: 'left' }}>
+            <span className="list-main"><span className="list-title">{ex.title}</span><span className="list-sub">{ex.kind.toUpperCase()}</span></span>
+            <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
+          </button>
+        ))}
+      </div>
+    </div>
+  ) : (
+    <div className="empty">Select an item to preview.</div>
   );
 
   return (
     <div className="page-scroll">
       <PageHeader title="Library" wide actionLabel={tab === 'artifacts' ? '+' : undefined} onAction={tab === 'artifacts' ? () => setCreateOpen(true) : undefined} />
-      <div style={{ maxWidth: 'var(--content-max)', margin: '0 auto', width: '100%' }}>
-        <SegmentedControl label="Library sections" value={tab} onChange={(v) => setTab(v as 'artifacts' | 'media')} options={[
-          { value: 'artifacts', label: 'Artifacts' }, { value: 'media', label: 'Media' },
-        ]} />
-
-        {tab === 'media' && (
-          <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="pill-input">
-              <input type="text" placeholder="Search my files…" value={fileQ} onChange={(e) => setFileQ(e.target.value)} aria-label="Search files" onKeyDown={(e) => { if (e.key === 'Enter') void search(); }} />
-            </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input type="file" accept=".pdf,.docx,.txt,.md" ref={fileInputRef} aria-label="File to upload" style={{ flex: 1, minWidth: 0 }} />
-              <button className="go" onClick={() => void upload()}>Upload</button>
-            </div>
-            {fileMsg && <div className="small">{fileMsg}</div>}
-            <ListGroup>
-              {fileResults.map((r, i) => (
-                <div key={i} className="list-row"><span className="list-main"><span className="list-title">[{r.citation}]</span><span className="list-sub">{r.snippet}</span></span></div>
-              ))}
-            </ListGroup>
-          </div>
-        )}
-      </div>
-
-      <div className="two-pane" style={{ marginTop: 16 }}>
+      <div className="two-pane">
         <div className="two-pane-list">{listPane}</div>
-        <div className="two-pane-detail">
-          {detail ? <ArtifactBody detail={detail} preview={preview} onShare={(a) => void share(a)} /> : <div className="empty">Select an item to preview.</div>}
-        </div>
+        <div className="two-pane-detail">{detailPane}</div>
       </div>
 
       <Sheet open={createOpen} onClose={() => setCreateOpen(false)} label="New artifact">

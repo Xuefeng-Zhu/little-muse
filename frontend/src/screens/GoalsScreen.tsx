@@ -24,6 +24,13 @@ export function GoalsScreen() {
 
   React.useEffect(() => { void load(); }, [load]);
 
+  // Desktop: keep the detail pane populated with the first goal.
+  React.useEffect(() => {
+    if (loading || detail || !goals.length) return;
+    if (!Boolean(window.matchMedia?.('(min-width: 1024px)').matches)) return;
+    setDetail(goals[0] as Goal);
+  }, [loading, goals, detail]);
+
   React.useEffect(() => {
     if (detail) {
       const g = goals.find((x) => x.id === detail.id);
@@ -56,7 +63,7 @@ export function GoalsScreen() {
     const isDone = g.progress >= 100;
     const next = (g.milestones || []).find((m) => !m.done);
     return (
-      <div key={g.id} className="list-row" role="button" tabIndex={0} aria-label={`Open ${g.title}`} onClick={() => setDetail(g)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetail(g); } }} style={{ cursor: 'pointer' }}>
+      <div key={g.id} className={`list-row${detail?.id === g.id ? ' is-selected' : ''}`} role="button" tabIndex={0} aria-label={`Open ${g.title}`} onClick={() => setDetail(g)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetail(g); } }} style={{ cursor: 'pointer' }}>
         <button className={`row-check${isDone ? ' checked' : ''}`} role="checkbox" aria-checked={isDone} aria-label={`${isDone ? 'Reopen ' : 'Complete '}${g.title}`} onClick={(e) => { e.stopPropagation(); void toggle(g); }}>
           {isDone ? '✓' : ''}
         </button>
@@ -73,30 +80,35 @@ export function GoalsScreen() {
     <div className="page-scroll">
       <PageHeader title="Goals" subtitle={goals.length ? `${tracking.length} active · ${done.length} done` : undefined} actionLabel="+" onAction={() => setCreateOpen(true)} />
 
-      <div id="goal-list">
-        {loading && !goals.length ? <Skeleton lines={3} /> : !goals.length ? (
-          <ListGroup><div style={{ padding: 4 }}><EmptyState message="No goals yet." actionLabel="New goal" onAction={() => setCreateOpen(true)} /></div></ListGroup>
-        ) : (
-          <>
-            {tracking.length > 0 && (
-              <>
-                <SectionLabel>Tracking</SectionLabel>
-                <ListGroup>{renderRows(expanded ? tracking : tracking.slice(0, 3))}</ListGroup>
-                {tracking.length > 3 && (
-                  <button className="more-row" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                    {expanded ? 'Show fewer' : `Show ${tracking.length - 3} more`}
-                  </button>
-                )}
-              </>
-            )}
-            {done.length > 0 && (
-              <>
-                <SectionLabel>Goals</SectionLabel>
-                <ListGroup>{renderRows(done)}</ListGroup>
-              </>
-            )}
-          </>
-        )}
+      <div className="two-pane">
+        <div className="two-pane-list" id="goal-list">
+          {loading && !goals.length ? <Skeleton lines={3} /> : !goals.length ? (
+            <ListGroup><div style={{ padding: 4 }}><EmptyState message="No goals yet." actionLabel="New goal" onAction={() => setCreateOpen(true)} /></div></ListGroup>
+          ) : (
+            <>
+              {tracking.length > 0 && (
+                <>
+                  <SectionLabel>Tracking</SectionLabel>
+                  <ListGroup>{renderRows(expanded ? tracking : tracking.slice(0, 3))}</ListGroup>
+                  {tracking.length > 3 && (
+                    <button className="more-row" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                      {expanded ? 'Show fewer' : `Show ${tracking.length - 3} more`}
+                    </button>
+                  )}
+                </>
+              )}
+              {done.length > 0 && (
+                <>
+                  <SectionLabel>Goals</SectionLabel>
+                  <ListGroup>{renderRows(done)}</ListGroup>
+                </>
+              )}
+            </>
+          )}
+        </div>
+        <div className="two-pane-detail">
+          {detail ? <GoalDetailBody goal={detail} onChange={load} onToggleMilestone={toggleMilestone} /> : <EmptyState message={goals.length ? 'Select a goal to view.' : 'No goals yet.'} actionLabel={goals.length ? undefined : 'New goal'} onAction={goals.length ? undefined : () => setCreateOpen(true)} />}
+        </div>
       </div>
 
       <Sheet open={createOpen} onClose={() => setCreateOpen(false)} label="New goal">
@@ -119,14 +131,23 @@ export function GoalsScreen() {
 }
 
 function GoalDetail({ goal, onClose, onChange, onToggleMilestone }: { goal: Goal | null; onClose: () => void; onChange: () => Promise<void>; onToggleMilestone: (g: Goal, m: { id: number; done: boolean }) => Promise<void> }) {
-  const [msTitle, setMsTitle] = React.useState('');
-  const [progress, setProgress] = React.useState(0);
-  React.useEffect(() => { if (goal) setProgress(goal.progress); }, [goal?.id, goal?.progress]);
   if (!goal) return <Sheet open={false} onClose={onClose} label="Goal detail">{null}</Sheet>;
-  const calc = goal.milestones?.length ? Math.round(((goal.milestones.filter((m) => m.done).length) / goal.milestones.length) * 100) : goal.progress;
   return (
     <Sheet open={!!goal} onClose={onClose} label={`Goal ${goal.title}`}>
       <SheetHeader title={goal.title} onClose={onClose} />
+      <GoalDetailBody goal={goal} onChange={onChange} onToggleMilestone={onToggleMilestone} />
+    </Sheet>
+  );
+}
+
+function GoalDetailBody({ goal, onChange, onToggleMilestone }: { goal: Goal; onChange: () => Promise<void>; onToggleMilestone: (g: Goal, m: { id: number; done: boolean }) => Promise<void> }) {
+  const [msTitle, setMsTitle] = React.useState('');
+  const [progress, setProgress] = React.useState(0);
+  React.useEffect(() => { if (goal) setProgress(goal.progress); }, [goal?.id, goal?.progress]);
+  const calc = goal.milestones?.length ? Math.round(((goal.milestones.filter((m) => m.done).length) / goal.milestones.length) * 100) : goal.progress;
+  return (
+    <div>
+      <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>{goal.title}</h2>
       <p className="small">{goal.description || 'No description.'}</p>
       <div className="form-label">Progress · {goal.progress}%</div>
       <div className="goalbar"><div style={{ width: `${goal.progress}%` }} /></div>
@@ -150,6 +171,6 @@ function GoalDetail({ goal, onClose, onChange, onToggleMilestone }: { goal: Goal
         <span>{progress}%</span>
         <button className="secondary" onClick={async () => { await api.setGoalProgress(goal.id, progress); await onChange(); }}>Set</button>
       </div>
-    </Sheet>
+    </div>
   );
 }
