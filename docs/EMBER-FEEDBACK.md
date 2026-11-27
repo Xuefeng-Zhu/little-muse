@@ -50,6 +50,12 @@ Run 5 (an earlier UI direction) was stopped by us after one minute and logged no
 8. **Hangs on its own processes.** Commands that start long-running servers (even by accident, as with `--help`) block the run with no timeout. A default per-command timeout would prevent this.
 9. **Cost reporting.** `run.usage` reports tokens but not dollars. Showing cost per run, with the cached and uncached split, would make budget tracking trivial.
 
+## Later findings (runs 12-24)
+
+- **Mock-only QA misses model-behavior bugs.** The E2E suite (64 checks, two viewports, axe) passed fully on the mock provider, but a live spot check found that a lightweight tool-less prompt let Ember reply "Checking Mia's profile to confirm her allergy." and stop. Ember tends to narrate an intended action when it has no tool to call. Fix: lite prompts must say tools are unavailable, plus an automatic retry through the tool path. A live smoke test belongs in every QA pass.
+- **Visual QA is still the human's job.** Ember fixed 6 real bugs once it could run Playwright itself (in run 23: one-off reminders could never be created, a missing goal delete, an overlapping desktop sheet, contrast). Given a runnable browser, it iterates well. Without one, it ships plausible-looking UI that is misaligned on real phones.
+- **The `--help` hang happened twice** (runs 11 and 22) until the CLI was fixed. The agent does not learn across runs unless the prompt tells it.
+
 ## Summary
 
 Muse Ember plus Muse Code took a full personal-agent app (about 25 modules, 168 tests, 9 screens, 6 connectors) from an empty repo to a live deployment in one afternoon for under $1 of model spend. The model is fast, cheap, and dependable at code. Where it still needs a human is visual taste and spotting what looks wrong on screen. A built-in render-and-review loop would close most of that gap.
