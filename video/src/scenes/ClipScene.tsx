@@ -42,7 +42,7 @@ export const ClipScene: React.FC<ClipSceneProps> = ({title, sub, callouts, clip,
 };
 
 export const SBrowse = () => (
-  <ClipScene title="Checks the real web." sub="A real browser, live, while you watch." clip={{src: "rec/browse.mp4", rate: 1.6}}
+  <ClipScene title="Checks the real web." sub="A real browser, live, while you watch." clip={{src: "rec/browse.mp4", rate: 1.9}}
     callouts={[{text: "Opens a real browser", at: 40}, {text: "Reads prices and stock", at: 220}, {text: "Answers with the source", at: 430}]} />
 );
 export const SAttach = () => (
@@ -50,7 +50,7 @@ export const SAttach = () => (
     callouts={[{text: "Drop in the daycare PDF", at: 40}, {text: "Ask in plain words", at: 170}, {text: "Gets the dates right", at: 300}]} />
 );
 export const SArtifact = () => (
-  <ClipScene title="Makes real documents." sub="PDF, Word, Excel, slides and pages." clip={{src: "rec/artifact.mp4", rate: 1.2}}
+  <ClipScene title="Makes real documents." sub="PDF, Word, Excel, slides and pages." clip={{src: "rec/artifact.mp4", rate: 1.35}}
     callouts={[{text: "A packing list in seconds", at: 40}, {text: "Saved to your Library", at: 250}]} />
 );
 export const SInbox = () => (
