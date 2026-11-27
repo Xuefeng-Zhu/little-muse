@@ -9,7 +9,7 @@ export function Header({ onOpenStatus }: { onOpenStatus: () => void }) {
   const working = streaming || status.statusKind === 'running';
   return (
     <header className="agent-header">
-      <button className="agent-header-btn" aria-haspopup="dialog" aria-label="Open status panel" onClick={onOpenStatus}>
+      <button className="agent-header-btn" aria-haspopup="dialog" aria-label={`${profile.name} ${text} — Open status panel`} onClick={onOpenStatus}>
         <Avatar size="md" />
         <span className="agent-text">
           <span className="agent-name">{profile.name}</span>

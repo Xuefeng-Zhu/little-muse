@@ -53,7 +53,7 @@ def test_server_main_reads_port_env(monkeypatch):
     monkeypatch.setattr(m.uvicorn, "run", fake_run)
     monkeypatch.setenv("PORT", "8090")
     monkeypatch.setenv("HOST", "127.0.0.1")
-    m.main()
+    m.main([])
     assert captured == {"host": "127.0.0.1", "port": 8090}
 
 

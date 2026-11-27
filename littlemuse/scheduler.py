@@ -206,6 +206,12 @@ class SchedulerStore:
             run_at_ts = _parse_iso(run_at)
         elif run_at is not None:
             run_at_ts = float(run_at)
+        if schedule_kind == "once" and run_at_ts is None:
+            # No explicit time (e.g. the Activity panel has no time picker):
+            # default to one hour out, as idea-accept does, instead of
+            # rejecting the create. ``next_run_for`` still validates when
+            # given a direct spec.
+            run_at_ts = now + 3600
         nxt = next_run_for(
             schedule_kind, run_at=run_at_ts, time_of_day=time_of_day,
             weekday=weekday, cron=cron, after_ts=now,

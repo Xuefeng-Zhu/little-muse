@@ -152,7 +152,7 @@ export function Sidebar({ route, onNavigate }: { route: NavRoute; onNavigate: (r
         <button ref={closeBtnRef} className="drawer-close" data-testid="drawer-close" aria-label="Close menu" title="Close menu" onClick={() => setDrawer(false)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </button>
-        <button className="brand-status" aria-haspopup="dialog" aria-label="Open status panel" onClick={() => { setStatusOpen(true); setDrawer(false); }}>
+        <button className="brand-status" aria-haspopup="dialog" aria-label={`${profile.name} ${streaming ? 'Working…' : status.text} — Open status panel`} onClick={() => { setStatusOpen(true); setDrawer(false); }}>
           <Avatar size="sm" />
           <span className="brand-status-text">
             <span className="brand-status-name">{profile.name}</span>
@@ -193,7 +193,7 @@ export function Sidebar({ route, onNavigate }: { route: NavRoute; onNavigate: (r
           <button data-tab="settings" aria-current={route === 'settings' ? 'page' : undefined} className="nav-item" onClick={() => go('settings')}>
             <span className="nav-icon" aria-hidden="true">{SETTINGS_ITEM.icon}</span><span className="nav-label">Settings</span>
           </button>
-          <button className="side-user" aria-haspopup="dialog" aria-label="Open status panel" onClick={() => { setStatusOpen(true); setDrawer(false); }}>
+          <button className="side-user" aria-haspopup="dialog" aria-label={`${profile.name} ${streaming ? 'Working…' : status.text} — Open status panel`} onClick={() => { setStatusOpen(true); setDrawer(false); }}>
             <Avatar size="sm" />
             <span className="side-user-text">
               <span className="side-user-name">{profile.name}</span>

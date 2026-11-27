@@ -76,6 +76,14 @@ def test_cancel_prevents_firing(scheduler_store):
     assert scheduler_store.fire_due(lambda i, late: "x", now=NOW + 100) == []
 
 
+def test_once_create_defaults_run_at(scheduler_store):
+    # The Activity panel sends no run_at: creation must succeed with a
+    # future next_run instead of raising "once schedule needs run_at".
+    item = scheduler_store.create("reminder", "milk", now=NOW)
+    assert item["status"] == "active"
+    assert item["next_run"] == NOW + 3600
+
+
 def test_schedule_api_roundtrip(app_client):
     created = app_client.post("/api/schedule", json={
         "kind": "reminder", "title": "Pick up cake",

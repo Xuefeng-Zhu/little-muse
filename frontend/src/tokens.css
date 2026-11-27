@@ -2,7 +2,7 @@
 :root {
   --bg: #F5F5F7; --surface: #FFFFFF; --surface2: #F0F0F2;
   --ink: #111111; --secondary: #6E6E73; --line: #E5E5EA; --line-soft: #EDEDF0;
-  --blue: #0866FF; --blue-strong: #0866FF; --green: #147A3D; --green-strong: #147A3D; --green-bg: #DDF3E4;
+  --blue: #0655D6; --blue-strong: #0655D6; --green: #147A3D; --green-strong: #147A3D; --green-bg: #DDF3E4;
   --blue-bg: #DCE9FB; --red: #9c2b1f; --amber: #8A5A00;
   --radius-card: 16px; --radius-panel: 20px; --radius-row: 12px;
   --shadow-soft: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
@@ -33,7 +33,7 @@
 [data-theme="light"] {
   --bg: #F5F5F7; --surface: #FFFFFF; --surface2: #F0F0F2;
   --ink: #111111; --secondary: #6E6E73; --line: #E5E5EA; --line-soft: #EDEDF0;
-  --blue: #0866FF; --blue-strong: #0866FF; --green: #147A3D; --green-strong: #147A3D; --green-bg: #DDF3E4;
+  --blue: #0655D6; --blue-strong: #0655D6; --green: #147A3D; --green-strong: #147A3D; --green-bg: #DDF3E4;
   --blue-bg: #DCE9FB; --red: #9c2b1f; --amber: #8A5A00;
   --badge-bg: #C7D2E0; --badge-ink: #334155;
 }
