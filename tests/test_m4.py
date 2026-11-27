@@ -236,6 +236,17 @@ def test_goal_update_via_chat_and_api(app_client, client, store):
     assert app_client.get("/api/goals").json()["goals"]
 
 
+def test_goal_delete_via_api(app_client):
+    created = app_client.post("/api/goals", json={
+        "title": "Delete me", "description": "December.", "progress": 0}).json()
+    gid = created["id"]
+    app_client.post(f"/api/goals/{gid}/milestones", json={"title": "Step one"})
+    resp = app_client.delete(f"/api/goals/{gid}")
+    assert resp.status_code == 200 and resp.json()["deleted"] is True
+    assert app_client.get(f"/api/goals/{gid}").status_code == 404
+    assert app_client.delete(f"/api/goals/{gid}").status_code == 404
+
+
 # --- Consolidation ------------------------------------------------------------
 
 def test_consolidation_proposes_approvals_and_changes_nothing(settings, client, store,

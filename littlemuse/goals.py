@@ -208,6 +208,17 @@ class GoalsStore:
                 con.close()
         return self.get(goal_id)
 
+    def delete(self, goal_id: int) -> bool:
+        with self._lock:
+            con = self._connect()
+            try:
+                con.execute("DELETE FROM goal_milestones WHERE goal_id=?", (goal_id,))
+                cur = con.execute("DELETE FROM goals WHERE id=?", (goal_id,))
+                con.commit()
+                return cur.rowcount > 0
+            finally:
+                con.close()
+
     def update_progress(self, goal_id: int, progress: int) -> dict | None:
         progress = _clamp(progress)
         # Reaching 100% completes the goal (moves it to the Goals section);

@@ -1257,6 +1257,13 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             return JSONResponse({"error": "goal not found"}, status_code=404)
         return goal
 
+    @app.delete("/api/goals/{goal_id}")
+    def goal_delete(goal_id: int):
+        if not goals.delete(goal_id):
+            return JSONResponse({"error": "goal not found"}, status_code=404)
+        timeline.log("goal", f"Deleted goal #{goal_id}", goal_id)
+        return {"deleted": True}
+
     @app.post("/api/goals/{goal_id}/milestones")
     def goal_add_milestone(goal_id: int, body: MilestoneRequest):
         try:

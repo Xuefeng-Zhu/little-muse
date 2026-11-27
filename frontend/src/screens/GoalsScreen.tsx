@@ -107,7 +107,7 @@ export function GoalsScreen() {
           )}
         </div>
         <div className="two-pane-detail">
-          {detail ? <GoalDetailBody goal={detail} onChange={load} onToggleMilestone={toggleMilestone} /> : <EmptyState message={goals.length ? 'Select a goal to view.' : 'No goals yet.'} actionLabel={goals.length ? undefined : 'New goal'} onAction={goals.length ? undefined : () => setCreateOpen(true)} />}
+          {detail ? <GoalDetailBody goal={detail} onChange={load} onToggleMilestone={toggleMilestone} onDeleted={() => { setDetail(null); void load(); }} /> : <EmptyState message={goals.length ? 'Select a goal to view.' : 'No goals yet.'} actionLabel={goals.length ? undefined : 'New goal'} onAction={goals.length ? undefined : () => setCreateOpen(true)} />}
         </div>
       </div>
 
@@ -125,22 +125,22 @@ export function GoalsScreen() {
         <input id="goal-desc" type="text" placeholder="Optional description" value={desc} onChange={(e) => setDesc(e.target.value)} aria-label="Goal description" />
       </Sheet>
 
-      <GoalDetail goal={detail} onClose={() => setDetail(null)} onChange={load} onToggleMilestone={toggleMilestone} />
+      <GoalDetail goal={detail} onClose={() => setDetail(null)} onChange={load} onToggleMilestone={toggleMilestone} onDeleted={() => { setDetail(null); void load(); }} />
     </div>
   );
 }
 
-function GoalDetail({ goal, onClose, onChange, onToggleMilestone }: { goal: Goal | null; onClose: () => void; onChange: () => Promise<void>; onToggleMilestone: (g: Goal, m: { id: number; done: boolean }) => Promise<void> }) {
+function GoalDetail({ goal, onClose, onChange, onToggleMilestone, onDeleted }: { goal: Goal | null; onClose: () => void; onChange: () => Promise<void>; onToggleMilestone: (g: Goal, m: { id: number; done: boolean }) => Promise<void>; onDeleted: () => void }) {
   if (!goal) return <Sheet open={false} onClose={onClose} label="Goal detail">{null}</Sheet>;
   return (
     <Sheet open={!!goal} onClose={onClose} label={`Goal ${goal.title}`}>
       <SheetHeader title={goal.title} onClose={onClose} />
-      <GoalDetailBody goal={goal} onChange={onChange} onToggleMilestone={onToggleMilestone} />
+      <GoalDetailBody goal={goal} onChange={onChange} onToggleMilestone={onToggleMilestone} onDeleted={onDeleted} />
     </Sheet>
   );
 }
 
-function GoalDetailBody({ goal, onChange, onToggleMilestone }: { goal: Goal; onChange: () => Promise<void>; onToggleMilestone: (g: Goal, m: { id: number; done: boolean }) => Promise<void> }) {
+function GoalDetailBody({ goal, onChange, onToggleMilestone, onDeleted }: { goal: Goal; onChange: () => Promise<void>; onToggleMilestone: (g: Goal, m: { id: number; done: boolean }) => Promise<void>; onDeleted: () => void }) {
   const [msTitle, setMsTitle] = React.useState('');
   const [progress, setProgress] = React.useState(0);
   React.useEffect(() => { if (goal) setProgress(goal.progress); }, [goal?.id, goal?.progress]);
@@ -170,6 +170,9 @@ function GoalDetailBody({ goal, onChange, onToggleMilestone }: { goal: Goal; onC
         <input id="goal-prog" type="range" min={0} max={100} value={progress} onChange={(e) => setProgress(Number(e.target.value))} aria-label="Progress" />
         <span>{progress}%</span>
         <button className="secondary" onClick={async () => { await api.setGoalProgress(goal.id, progress); await onChange(); }}>Set</button>
+      </div>
+      <div className="actions" style={{ marginTop: 16 }}>
+        <button type="button" className="secondary" aria-label={`Delete ${goal.title}`} onClick={async () => { try { await api.deleteGoal(goal.id); onDeleted(); } catch { /* error handler */ } }}>Delete goal</button>
       </div>
     </div>
   );

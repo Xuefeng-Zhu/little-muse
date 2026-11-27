@@ -125,6 +125,7 @@ export const acceptIdea = (id: number) => post<Record<string, unknown>>(`/api/id
 export const dismissIdea = (id: number) => post<Record<string, unknown>>(`/api/ideas/${id}/dismiss`);
 export const listGoals = () => api<{ goals: { id: number; title: string; description: string; progress: number; status: string; milestones: { id: number; title: string; done: boolean }[] }[] }>('/api/goals');
 export const createGoal = (title: string, description: string) => post<{ id: number; error?: string }>('/api/goals', { title, description, progress: 0 });
+export const deleteGoal = (id: number) => api<{ deleted: boolean }>(`/api/goals/${id}`, { method: 'DELETE' });
 export const setGoalProgress = (id: number, progress: number) => post<Record<string, unknown>>(`/api/goals/${id}/progress`, { progress });
 export const addMilestone = (id: number, title: string) => post<Record<string, unknown>>(`/api/goals/${id}/milestones`, { title });
 export const milestoneDone = (gid: number, mid: number) => post<Record<string, unknown>>(`/api/goals/${gid}/milestones/${mid}/done`);

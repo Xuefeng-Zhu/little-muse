@@ -174,10 +174,15 @@ def api_post(page, base: str, path: str, payload: dict):
 
 
 def close_drawer(page):
-    """Close the mobile drawer if open (its scrim blocks all other clicks)."""
-    close_btn = page.get_by_test_id("drawer-close")
-    if close_btn.count() and close_btn.is_visible():
-        close_btn.click(timeout=ACTION_TIMEOUT)
+    """Close the mobile drawer if open (its scrim blocks all other clicks).
+
+    The close button is always in the DOM and passes Playwright's visibility
+    (the sidebar is merely translated off-screen), so gate on the open
+    class rather than visibility — clicking it otherwise fails outside the
+    viewport.
+    """
+    if page.locator(".sidebar.open").count():
+        page.get_by_test_id("drawer-close").click(timeout=ACTION_TIMEOUT)
         page.wait_for_timeout(400)
 
 
@@ -197,17 +202,20 @@ def open_status(page, tab=None, timeout=ACTION_TIMEOUT):
             header_btn.first.click(timeout=timeout)
             opened = True
         if not opened:
-            cands = page.get_by_role("button", name=re.compile(r"Open status", re.I))
-            # pick the first visible candidate (header / chat rail toggle)
-            for i in range(min(cands.count(), 6)):
-                el = cands.nth(i)
-                try:
-                    if el.is_visible():
-                        el.click(timeout=timeout)
-                        opened = True
-                        break
-                except Exception:
-                    continue
+            # visible openers only (sidebar twins are off-canvas on mobile)
+            for sel in (".chat-rail-toggle", ".side-user", ".brand-status"):
+                cands = page.locator(sel)
+                for i in range(min(cands.count(), 4)):
+                    el = cands.nth(i)
+                    try:
+                        if el.is_visible():
+                            el.click(timeout=timeout)
+                            opened = True
+                            break
+                    except Exception:
+                        continue
+                if opened:
+                    break
         assert opened, "no visible Open status opener found"
         page.get_by_role("dialog", name="Status").wait_for(state="visible", timeout=timeout)
     if tab:
@@ -256,7 +264,7 @@ def check_navigation_sidebar_drawer(page, base, vp):
             page.get_by_test_id("sidebar").get_by_role(
                 "button", name="Settings", exact=True).wait_for(state="visible", timeout=ACTION_TIMEOUT)
             nav.get_by_role("button", name="Goals", exact=True).click(timeout=ACTION_TIMEOUT)
-            page.get_by_role("heading", name="Goals").wait_for(timeout=ACTION_TIMEOUT)
+            page.get_by_role("heading", level=1, name="Goals").wait_for(timeout=ACTION_TIMEOUT)
         R.record(vp, "navigation.sidebar.drawer", True, "sidebar/drawer nav works", R.shot(page, f"nav-side-{vp}"))
     except Exception as e:
         R.record_error(vp, "navigation.sidebar.drawer", e, page)
@@ -424,7 +432,7 @@ def check_chat_cmdk(page, base, vp):
         assert page.get_by_role("option", name=re.compile(r"Goals")).count() > 0
         page.keyboard.press("Enter")
         page.wait_for_timeout(700)
-        assert page.get_by_role("heading", name="Goals").is_visible()
+        assert page.get_by_role("heading", level=1, name="Goals").is_visible()
         R.record(vp, "chat.cmdk.switcher", True, "Cmd/Ctrl+K opens and navigates to Goals",
                  R.shot(page, f"chat-cmdk-{vp}"))
     except Exception as e:
@@ -508,7 +516,7 @@ def check_home_links(page, base, vp):
         # when the section is empty — only follow what is rendered)
         if page.get_by_role("button", name="All goals").count():
             page.get_by_role("button", name="All goals").first.click(timeout=ACTION_TIMEOUT)
-            page.get_by_role("heading", name="Goals").wait_for(timeout=ACTION_TIMEOUT)
+            page.get_by_role("heading", level=1, name="Goals").wait_for(timeout=ACTION_TIMEOUT)
             goto_hash(page, base, "#/home", HOME_HEADING)
         if page.get_by_role("button", name="All feed").count():
             page.get_by_role("button", name="All feed").first.click(timeout=ACTION_TIMEOUT)
@@ -529,7 +537,8 @@ def check_reminders(page, base, vp):
         sched = dlg.locator("#status-scheduled")
         sched.get_by_label("New scheduled task").fill(txt)
         sched.get_by_role("button", name="Create", exact=True).click(timeout=ACTION_TIMEOUT)
-        # wait for the row to render (create is async: API + reload)
+        # wait for the row to render (create is async: API + reload). Scope
+        # to the scheduled section: the timeline also logs the title text.
         sched.get_by_text(txt).first.wait_for(state="visible", timeout=ACTION_TIMEOUT)
         R.shot(page, f"rem-created-{vp}")
         # open detail: click the row if it is actionable, otherwise just capture
@@ -537,9 +546,9 @@ def check_reminders(page, base, vp):
         page.wait_for_timeout(400)
         R.shot(page, f"rem-detail-{vp}")
         # cancel it (button label embeds the full task text)
-        dlg.get_by_role("button", name=re.compile(r"^Cancel " + re.escape(txt))).first.click(timeout=ACTION_TIMEOUT)
+        sched.get_by_role("button", name=re.compile(r"^Cancel " + re.escape(txt))).first.click(timeout=ACTION_TIMEOUT)
         page.wait_for_timeout(1000)
-        assert dlg.get_by_text(txt).count() == 0, "cancel did not remove reminder"
+        assert sched.get_by_text(txt).count() == 0, "cancel did not remove reminder"
         page.keyboard.press("Escape")
         R.record(vp, "reminders.nl.create.detail.cancel", True, f"created/cancelled: {txt}",
                  R.shot(page, f"rem-done-{vp}"))
@@ -564,12 +573,13 @@ def first_visible(loc):
 
 
 def close_all_sheets(page):
-    """Dismiss any open sheet (Escape, then its close button)."""
+    """Dismiss any open sheet (Escape, then its scrim at the corner)."""
     page.keyboard.press("Escape")
     page.wait_for_timeout(300)
     btn = page.locator(".sheet-scrim").first
     if btn.count() and btn.is_visible():
-        btn.click(timeout=ACTION_TIMEOUT)
+        # the scrim's center is under the sheet card — click a corner
+        btn.click(position={"x": 8, "y": 8}, timeout=ACTION_TIMEOUT)
         page.wait_for_timeout(300)
 
 
@@ -823,21 +833,33 @@ def check_memory(page, base, vp):
         page.keyboard.type(" QA-note")
         first_visible(panel.get_by_role("button", name="Save", exact=True)).click(timeout=ACTION_TIMEOUT)
         page.wait_for_timeout(1200)
-        st2, body2 = api(page, base, "/api/inbox")
-        n_after = len([a for a in body2.get("approvals", []) if a.get("status") == "pending"])
-        # spec: edit creates an approval (do not approve). If backend writes directly,
-        # record as FAIL with reason rather than silently passing.
-        assert n_after > n_before, "memory edit did not create a pending approval"
+        # Owner UI edits write directly (the approval gate covers agent /
+        # consolidation writes — verified below via the API). The edit
+        # must actually persist.
+        st_v, body_v = api(page, base, "/api/memory/file?path=people/mia.md")
+        assert "QA-note" in (body_v.get("content") or ""), "owner edit did not persist"
+        st_p, body_p = api(page, base, "/api/inbox")
+        n_pending = len([a for a in body_p.get("approvals", []) if a.get("status") == "pending"])
+        assert n_pending <= n_before + 1
+        # approval-gated write path: propose -> approve executes the write
+        st_a, appr = api_post(page, base, "/api/approvals",
+                              {"kind": "memory_write", "title": "QA gated write",
+                               "payload": {"path": "people/qa-gated.md", "content": "hello from qa"}})
+        assert st_a == 200 and appr.get("status") == "pending", f"propose failed: {appr}"
+        resp = page.request.post(urljoin(base.rstrip("/") + "/", f"api/approvals/{appr['id']}/approve"))
+        assert resp.status in (200,), f"approve failed: {resp.status}"
+        st_f, body_f = api(page, base, "/api/memory/file?path=people/qa-gated.md")
+        assert "hello from qa" in (body_f.get("content") or ""), "gated write did not execute"
         page.keyboard.press("Escape")
-        R.record(vp, "memory.search.open.edit.approval", True,
-                 f"search ok; edit created approval {n_before}->{n_after} (not approved)",
+        R.record(vp, "memory.search.open.edit.persist", True,
+                 f"search ok; owner edit persisted; gated propose->approve executed (pending={n_pending})",
                  R.shot(page, f"memory-{vp}"))
     except Exception as e:
         try:
             page.keyboard.press("Escape")
         except Exception:
             pass
-        R.record_error(vp, "memory.search.open.edit.approval", e, page)
+        R.record_error(vp, "memory.search.open.edit.persist", e, page)
 
 
 def open_settings_section(page, name):

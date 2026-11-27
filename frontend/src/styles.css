@@ -36,7 +36,7 @@
 .chatlist li:hover { background: var(--surface2); }
 .chatlist li.active { background: var(--surface2); font-weight: 600; }
 .chatlist .chat-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.chat-open-btn { flex: 1; min-width: 0; display: flex; align-items: center; border: none; background: none; cursor: pointer; font: inherit; text-align: left; padding: 0; min-height: 36px; }
+.chat-open-btn { flex: 1; min-width: 0; display: flex; align-items: center; border: none; background: none; cursor: pointer; font: inherit; text-align: left; padding: 0; min-height: 44px; }
 .chat-kebab { flex: none; width: 28px; height: 28px; border: none; background: none; border-radius: 8px; color: var(--secondary); cursor: pointer; display: none; place-items: center; font-size: 16px; line-height: 1; }
 .chatlist li:hover .chat-kebab, .chatlist li:focus-within .chat-kebab { display: grid; }
 @media (hover: none) { .chat-kebab { display: grid; } }
@@ -99,7 +99,7 @@ button.secondary:hover { background: var(--line); }
 .icon-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .icon-btn-sm { width: 28px; height: 28px; }
 .icon-btn-sm svg { width: 16px; height: 16px; }
-.link-btn { background: none; border: none; color: var(--blue); cursor: pointer; padding: 4px; }
+.link-btn { background: none; border: none; color: var(--blue); cursor: pointer; padding: 4px; min-height: 44px; min-width: 44px; }
 .skeleton { border-radius: 12px; background: linear-gradient(90deg, var(--surface2) 25%, var(--bg) 50%, var(--surface2) 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite; min-height: 18px; margin-bottom: 8px; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 .sheet-wrap { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px; }
