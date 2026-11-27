@@ -172,7 +172,7 @@ export function ChatScreen() {
       </header>
       <div className="chat-layout" data-testid="chat-layout">
       <div className="chat-wrap" data-testid="chat-wrap">
-        <div className="chat-scroll" ref={scrollRef}>
+        <div className="chat-scroll" ref={scrollRef} tabIndex={0} role="region" aria-label="Chat messages scroll region">
           <div className="chat-log" role="log" aria-label="Chat messages" aria-live="polite" aria-relevant="additions">
             {loading && <div className="small"><span className="spinner" /> Loading…</div>}
             {summary && <div className="small">Earlier turns summarized: {summary}</div>}

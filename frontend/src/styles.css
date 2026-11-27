@@ -514,7 +514,7 @@ button.list-row:hover { background: var(--surface2); }
 .inbox-subject { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .inbox-preview { font-size: 14px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .idea-title-full { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.idea-tag { font-size: 13px; color: var(--secondary); opacity: .85; margin-top: 1px; }
+.idea-tag { font-size: 13px; color: var(--secondary); margin-top: 1px; font-weight: 600; }
 .idea-add { flex: none; border-radius: 999px; min-height: 32px; height: 32px; padding: 0 16px; font-size: 14px; font-weight: 600; }
 .idea-more { flex: none; width: 32px; height: 32px; border-radius: 50%; border: none; background: none; color: var(--secondary); cursor: pointer; font-size: 18px; line-height: 1; display: grid; place-items: center; }
 @media (hover: hover) and (pointer: fine) {

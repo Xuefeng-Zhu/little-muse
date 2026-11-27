@@ -133,7 +133,7 @@ export function GoalsScreen() {
 function GoalDetail({ goal, onClose, onChange, onToggleMilestone, onDeleted }: { goal: Goal | null; onClose: () => void; onChange: () => Promise<void>; onToggleMilestone: (g: Goal, m: { id: number; done: boolean }) => Promise<void>; onDeleted: () => void }) {
   if (!goal) return <Sheet open={false} onClose={onClose} label="Goal detail">{null}</Sheet>;
   return (
-    <Sheet open={!!goal} onClose={onClose} label={`Goal ${goal.title}`}>
+    <Sheet open={!!goal} onClose={onClose} label={`Goal ${goal.title}`} wrapClassName="detail-sheet-wrap">
       <SheetHeader title={goal.title} onClose={onClose} />
       <GoalDetailBody goal={goal} onChange={onChange} onToggleMilestone={onToggleMilestone} onDeleted={onDeleted} />
     </Sheet>
