@@ -27,7 +27,9 @@ Little Muse was built in one afternoon (Nov 26, 2026) by the Muse Code CLI runni
 
 Run 5 (an earlier UI direction) was stopped by us after one minute and logged no usage.
 
-**Totals through run 11:** 118.5M input tokens, 116.7M of them cached (98.5%), and 536K output tokens (140K of those reasoning). At Ember list prices that is **about $0.92** for the whole build. Zero failed model calls and zero retries across about 800 calls.
+**Totals through run 11:** 118.5M input tokens, 116.7M of them cached (98.5%), and 536K output tokens (140K of those reasoning). At Ember list prices that was about $0.92 at that point (base tier only). Zero failed model calls and zero retries across about 800 calls.
+
+**Full total through Nov 27 (runs 1–31, all dev and testing):** dev.meta.ai shows about 460.8M input tokens (98.1% cached) and 1.5M output. Part of that ran in the >200K long-context tier (Muse Code sessions that grew past 200K), which bills at 3x. Our estimate is **about $5.4, under $6** of the $10 budget. The app itself costs about $0.0005 per chat turn.
 
 ## What worked well
 
@@ -62,7 +64,7 @@ Run 5 (an earlier UI direction) was stopped by us after one minute and logged no
 - **Long runs get lost.** Run 18 was killed mid-way by the sandbox and wrote no exit marker. Run 25 hit its 60-minute timeout during the final video render. Both left good work uncommitted. Muse Code should commit WIP at checkpoints, write a resumable session marker, and offer a "resume" command.
 - **No background-job primitive.** The agent ran a 30-minute Remotion render in the foreground of its own session, which burned the session timeout. It needs a way to launch, detach and poll long jobs.
 - **The 200K price cliff hits agent sessions.** Late calls in long runs creep past 200K input, which triples the price of the whole request. Muse Code should auto-compact before 200K, and the CLI should show the share of requests above the tier.
-- **Dollars aren't visible.** The dev.meta.ai Usage page shows tokens and cache hit rate, but not dollars or a price-tier breakdown. That made it hard to tell whether our 369M input tokens cost about $2.8 or up to about $8.4.
+- **Dollars aren't visible.** The dev.meta.ai Usage page shows tokens and cache hit rate, but not dollars or a price-tier breakdown. That made it hard to tell whether our input tokens cost about $2.8 or up to about $8.4 (our best estimate now is about $5.4).
 - **Ember narrates actions it can't take.** Without tools, it replies "Checking Mia's profile…" and stops (see QA findings).
 - **Markdown style.** Ember often uses single asterisks for italics, which shows up as raw `*…*` in UIs that render only bold. Products should handle it, or a style hint should be documented.
 - **Strong when it can see and run things.** Given Playwright and screenshots, Ember fixed 43 E2E failures down to 0 in about 40 minutes, and it reviewed its own video stills (it read PNGs) to fix layout. Multimodal self-review is a highlight worth promoting.
@@ -70,4 +72,4 @@ Run 5 (an earlier UI direction) was stopped by us after one minute and logged no
 
 ## Summary
 
-Muse Ember plus Muse Code took a full personal-agent app (about 25 modules, 168 tests, 9 screens, 6 connectors) from an empty repo to a live deployment in one afternoon for under $1 of model spend. The model is fast, cheap, and dependable at code. Where it still needs a human is visual taste and spotting what looks wrong on screen. A built-in render-and-review loop would close most of that gap.
+Muse Ember plus Muse Code took a full personal-agent app (about 25 modules, 168 tests, 9 screens, 6 connectors) from an empty repo to a live deployment in one afternoon for under $1 of model spend (the full build, through 31 runs and the demo, came in under $6). The model is fast, cheap, and dependable at code. Where it still needs a human is visual taste and spotting what looks wrong on screen. A built-in render-and-review loop would close most of that gap.
