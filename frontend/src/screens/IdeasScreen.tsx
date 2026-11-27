@@ -1,23 +1,24 @@
 import React from 'react';
 import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState, Sheet, SheetHeader } from '../components/ui';
+import { IconCake, IconReceipt, IconCalendar, IconMeal, IconPlane, IconHome, IconGift, IconMoney, IconBook, IconMoon, IconActivity } from '../components/icons';
 import * as api from '../api';
 import { useAppStore } from '../store/store';
 
 const HEROES = [
-  { emoji: '🎂', title: 'I can line up a birthday plan', body: 'Tell me who and when — I’ll pull options together for you to approve.' },
-  { emoji: '🧾', title: 'I can track costs in a ledger', body: 'I pull replies from email and hand you a running ledger.' },
-  { emoji: '🗓️', title: 'I can block focus time', body: 'I match open promises against your calendar and draft time blocks.' },
+  { icon: <IconCake />, title: 'I can line up a birthday plan', body: 'Tell me who and when — I’ll pull options together for you to approve.' },
+  { icon: <IconReceipt />, title: 'I can track costs in a ledger', body: 'I pull replies from email and hand you a running ledger.' },
+  { icon: <IconCalendar />, title: 'I can block focus time', body: 'I match open promises against your calendar and draft time blocks.' },
 ];
 
 const TILES = [
-  { emoji: '🍝', label: 'Plan a family meal week' },
-  { emoji: '✈️', label: 'Track flight prices' },
-  { emoji: '🏠', label: 'Household task list' },
-  { emoji: '🎉', label: 'Party planner' },
-  { emoji: '💰', label: 'Budget check-in' },
-  { emoji: '📚', label: 'Reading list tracker' },
-  { emoji: '⛹️', label: 'Sleep routine plan' },
-  { emoji: '🏃', label: 'Training plan' },
+  { icon: <IconMeal />, label: 'Plan a family meal week' },
+  { icon: <IconPlane />, label: 'Track flight prices' },
+  { icon: <IconHome />, label: 'Household task list' },
+  { icon: <IconGift />, label: 'Party planner' },
+  { icon: <IconMoney />, label: 'Budget check-in' },
+  { icon: <IconBook />, label: 'Reading list tracker' },
+  { icon: <IconMoon />, label: 'Sleep routine plan' },
+  { icon: <IconActivity />, label: 'Training plan' },
 ];
 
 type Idea = { id: number; title: string; body: string; kind: string; status: string };
@@ -63,7 +64,7 @@ export function IdeasScreen({ bare = false }: { bare?: boolean }) {
       <div className="ideas-car" data-testid="ideas-grid" role="list" aria-label="Suggested starters" tabIndex={0} /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- axe scrollable-region-focusable requires it */>
         {HEROES.map((h) => (
           <div key={h.title} className="idea-hero idea-hero-fixed" role="listitem">
-            <span className="idea-emoji" aria-hidden="true">{h.emoji}</span>
+            <span className="idea-emoji" aria-hidden="true">{h.icon}</span>
             <div style={{ minWidth: 0 }}>
               <strong style={{ display: 'block' }}>{h.title}</strong>
               <span className="small idea-body-clamp" style={{ display: 'block' }}>{h.body}</span>
@@ -119,7 +120,7 @@ export function IdeasScreen({ bare = false }: { bare?: boolean }) {
       <div className="tiles" aria-label="Example requests">
         {TILES.map((t) => (
           <button key={t.label} className="tile" onClick={() => addFromTile(t.label)}>
-            <span className="tile-emoji" aria-hidden="true">{t.emoji}</span><span>{t.label}</span>
+            <span className="tile-emoji" aria-hidden="true">{t.icon}</span><span>{t.label}</span>
           </button>
         ))}
       </div>

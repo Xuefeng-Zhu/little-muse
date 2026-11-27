@@ -234,20 +234,22 @@ function VoiceSettings({ settings, onChange }: {
   onChange: (patch: { voice_max_call_seconds?: number; voice_auto_end?: boolean; dictation_engine?: string }) => Promise<void>;
 }) {
   const dictation = settings?.dictation_engine || 'auto';
-  const [maxSeconds, setMaxSeconds] = React.useState<number>(Number(settings?.voice_max_call_seconds) || 600);
+  const MAX_OPTIONS = [
+    { value: '300', label: '5' }, { value: '600', label: '10' },
+    { value: '900', label: '15' }, { value: '1800', label: '30' },
+  ];
+  const currentSec = Number(settings?.voice_max_call_seconds) || 600;
+  const nearestMax = MAX_OPTIONS.reduce((best, o) => (Math.abs(Number(o.value) - currentSec) < Math.abs(Number(best.value) - currentSec) ? o : best), MAX_OPTIONS[1] as { value: string; label: string });
   const autoEnd = settings?.voice_auto_end !== false;
-  React.useEffect(() => { setMaxSeconds(Number(settings?.voice_max_call_seconds) || 600); }, [settings?.voice_max_call_seconds]);
   return (
     <div className="voice-settings" data-testid="voice-settings">
-      <label className="browse-toggle" data-testid="voice-max-length">
+      <div className="browse-toggle" data-testid="voice-max-length">
         <span className="list-main">
           <span className="list-title">Max call length</span>
           <span className="list-sub">Voice calls auto-end after this long (default 10 minutes)</span>
         </span>
-        <input type="number" min={30} max={3600} step={30} value={maxSeconds} aria-label="Max call length in seconds"
-          onChange={(e) => setMaxSeconds(Number(e.target.value))}
-          onBlur={() => void onChange({ voice_max_call_seconds: Math.max(30, Math.min(3600, maxSeconds || 600)) })} />
-      </label>
+        <SegmentedControl small label="Max call length in minutes" value={nearestMax.value} onChange={(v) => void onChange({ voice_max_call_seconds: Number(v) })} options={MAX_OPTIONS.map((o) => ({ ...o, label: `${o.label} min` }))} />
+      </div>
       <label className="browse-toggle" data-testid="voice-auto-end">
         <span className="list-main">
           <span className="list-title">Auto-end calls</span>

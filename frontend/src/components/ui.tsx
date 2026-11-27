@@ -1,12 +1,50 @@
 import React from 'react';
 import { useAppStore } from '../store/store';
 
+/* One Button: primary (filled brand blue), secondary (gray fill),
+   ghost, destructive (red on light-red tint). sm = 36px, md = 40px.
+   Legacy classes (button.go / button.secondary) carry the same look. */
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
+export type ButtonSize = 'sm' | 'md';
+
+export function Button(props: {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  href?: string;
+  className?: string;
+  children: React.ReactNode;
+  onClick?: () => void | Promise<void>;
+  type?: 'button' | 'submit';
+  disabled?: boolean;
+  ariaLabel?: string;
+  title?: string;
+  download?: boolean;
+  target?: string;
+  rel?: string;
+  testId?: string;
+}) {
+  const { variant = 'secondary', size = 'md', href, className = '', children, onClick, type = 'button', disabled, ariaLabel, title, download, target, rel, testId } = props;
+  const cls = `btn btn-${variant} btn-${size}${className ? ' ' + className : ''}`;
+  if (href) {
+    return (
+      <a className={cls} href={href} onClick={onClick ? () => void onClick() : undefined} aria-label={ariaLabel} title={title} download={download} target={target} rel={rel} data-testid={testId}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <button className={cls} type={type} onClick={onClick ? () => void onClick() : undefined} disabled={disabled} aria-label={ariaLabel} title={title} data-testid={testId}>
+      {children}
+    </button>
+  );
+}
+
 export function Container({ children }: { children: React.ReactNode }) {
   return <div className="container">{children}</div>;
 }
 
-export function PageHeader({ title, subtitle, actionLabel, onAction, actionBusy, menu, children, wide }: {
-  title: string; subtitle?: string; actionLabel?: string; onAction?: () => void; actionBusy?: boolean;
+export function PageHeader({ title, subtitle, actionLabel, actionIcon, onAction, actionBusy, menu, children, wide }: {
+  title: string; subtitle?: string; actionLabel?: string; actionIcon?: React.ReactNode; onAction?: () => void; actionBusy?: boolean;
   menu?: { label: string; onClick: () => void }[];
   children?: React.ReactNode;
   wide?: boolean;
@@ -22,7 +60,7 @@ export function PageHeader({ title, subtitle, actionLabel, onAction, actionBusy,
       <div className="page-head-actions">
         {onAction && actionLabel && (
           <button className="head-action" onClick={onAction} aria-label={actionLabel} title={actionLabel} disabled={actionBusy}>
-            {actionBusy ? <span className="spinner" aria-hidden="true" /> : actionLabel}
+            {actionBusy ? <span className="spinner" aria-hidden="true" /> : actionIcon ?? actionLabel}
           </button>
         )}
         {menu && menu.length > 0 && (

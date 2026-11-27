@@ -1,5 +1,6 @@
 import React from 'react';
-import { PageHeader, SegmentedControl, Skeleton, ListGroup, Sheet, SheetHeader } from '../components/ui';
+import { PageHeader, SegmentedControl, Skeleton, ListGroup, Sheet, SheetHeader, Button } from '../components/ui';
+import { IconUpload, IconDownload, IconClose } from '../components/icons';
 import * as api from '../api';
 import { useAppStore } from '../store/store';
 
@@ -27,6 +28,8 @@ export function LibraryScreen() {
   const [fileResults, setFileResults] = React.useState<{ citation: string; snippet: string }[]>([]);
   const [fileMsg, setFileMsg] = React.useState('');
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [chosenFile, setChosenFile] = React.useState<File | null>(null);
+  const [dropOver, setDropOver] = React.useState(false);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const load = React.useCallback(async () => {
@@ -84,9 +87,10 @@ export function LibraryScreen() {
   };
 
   const upload = async () => {
-    const f = fileInputRef.current?.files?.[0]; if (!f) return;
+    const f = chosenFile; if (!f) return;
     const r = await api.uploadFile(f);
     setFileMsg(r.error ? r.error : `Uploaded ${r.name}`);
+    if (!r.error) { setChosenFile(null); if (fileInputRef.current) fileInputRef.current.value = ''; }
     await load();
   };
 
@@ -107,9 +111,36 @@ export function LibraryScreen() {
           <div className="pill-input">
             <input type="text" placeholder="Search my files…" value={fileQ} onChange={(e) => setFileQ(e.target.value)} aria-label="Search files" onKeyDown={(e) => { if (e.key === 'Enter') void search(); }} />
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <input type="file" accept=".pdf,.docx,.txt,.md" ref={fileInputRef} aria-label="File to upload" style={{ flex: 1, minWidth: 0 }} />
-            <button className="go" onClick={() => void upload()}>Upload</button>
+          <div
+            className={`dropzone${dropOver ? ' over' : ''}`}
+            data-testid="media-dropzone"
+            onDragOver={(e) => { e.preventDefault(); setDropOver(true); }}
+            onDragLeave={() => setDropOver(false)}
+            onDrop={(e) => { e.preventDefault(); setDropOver(false); const f = e.dataTransfer.files?.[0]; if (f) setChosenFile(f); }}
+          >
+            <input
+              type="file"
+              accept=".pdf,.docx,.txt,.md"
+              ref={fileInputRef}
+              className="visually-hidden"
+              aria-label="File to upload"
+              onChange={(e) => setChosenFile(e.target.files?.[0] ?? null)}
+            />
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>
+                <IconUpload size={18} /> Upload a file
+              </Button>
+              {chosenFile && (
+                <span className="file-chip" data-testid="upload-file-chip">
+                  <span className="file-chip-name">{chosenFile.name}</span>
+                  <button type="button" aria-label="Remove chosen file" onClick={() => { setChosenFile(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}><IconClose size={14} /></button>
+                </span>
+              )}
+              {chosenFile && (
+                <Button variant="primary" testId="media-upload-btn" onClick={() => void upload()}>Upload</Button>
+              )}
+            </div>
+            <span className="dropzone-hint">Supports .pdf, .docx, .txt, .md — or drop a file here</span>
           </div>
           {fileMsg && <div className="small">{fileMsg}</div>}
           <ListGroup>
@@ -218,8 +249,10 @@ function ArtifactBody({ detail, preview, onShare }: { detail: Artifact; preview:
       <p className="small">{(detail.kind || '').toUpperCase()} · {detail.public ? 'public' : 'private'}{detail.created_at ? ` · ${new Date(detail.created_at * 1000).toLocaleDateString()}` : ''}</p>
       <div style={{ marginTop: 12 }}>{preview}</div>
       <div className="actions" style={{ marginTop: 12 }}>
-        <a className="go" href={`/api/artifacts/${detail.id}/download`} download>Download</a>
-        <button className="secondary" onClick={() => onShare(detail)}>{detail.public ? 'Make private' : 'Share'}</button>
+        <Button variant="secondary" href={`/api/artifacts/${detail.id}/download`} download ariaLabel="Download" title="Download">
+          <IconDownload size={18} /> Download
+        </Button>
+        <Button variant="secondary" onClick={() => onShare(detail)}>{detail.public ? 'Make private' : 'Share'}</Button>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import React from 'react';
-import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState, Sheet, SheetHeader } from '../components/ui';
+import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState, Sheet, SheetHeader, Button } from '../components/ui';
 import * as api from '../api';
 
 type Goal = { id: number; title: string; description: string; progress: number; status: string; milestones: { id: number; title: string; done: boolean }[] };
@@ -142,6 +142,8 @@ function GoalDetail({ goal, onClose, onChange, onToggleMilestone, onDeleted }: {
 
 function GoalDetailBody({ goal, onChange, onToggleMilestone, onDeleted }: { goal: Goal; onChange: () => Promise<void>; onToggleMilestone: (g: Goal, m: { id: number; done: boolean }) => Promise<void>; onDeleted: () => void }) {
   const [msTitle, setMsTitle] = React.useState('');
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
+  React.useEffect(() => { setConfirmDelete(false); }, [goal?.id]);
   const [progress, setProgress] = React.useState(0);
   React.useEffect(() => { if (goal) setProgress(goal.progress); }, [goal?.id, goal?.progress]);
   const calc = goal.milestones?.length ? Math.round(((goal.milestones.filter((m) => m.done).length) / goal.milestones.length) * 100) : goal.progress;
@@ -166,13 +168,21 @@ function GoalDetailBody({ goal, onChange, onToggleMilestone, onDeleted }: { goal
         <button className="go go-sm" onClick={async () => { if (!msTitle.trim()) return; await api.addMilestone(goal.id, msTitle.trim()); setMsTitle(''); await onChange(); }}>Add</button>
       </div>
       <label className="form-label" htmlFor="goal-prog">Set progress</label>
-      <div className="row">
-        <input id="goal-prog" type="range" min={0} max={100} value={progress} onChange={(e) => setProgress(Number(e.target.value))} aria-label="Progress" />
+      <div className="prog-row">
+        <input id="goal-prog" className="prog-slider" type="range" min={0} max={100} value={progress} onChange={(e) => setProgress(Number(e.target.value))} aria-label="Progress" style={{ '--fill': `${progress}%` } as React.CSSProperties} />
         <span>{progress}%</span>
-        <button className="secondary" onClick={async () => { await api.setGoalProgress(goal.id, progress); await onChange(); }}>Set</button>
+        <Button variant="primary" size="sm" onClick={async () => { await api.setGoalProgress(goal.id, progress); await onChange(); }}>Set</Button>
       </div>
-      <div className="actions" style={{ marginTop: 16 }}>
-        <button type="button" className="secondary" aria-label="Delete goal" onClick={async () => { try { await api.deleteGoal(goal.id); onDeleted(); } catch { /* error handler */ } }}>Delete goal</button>
+      <div className="goal-delete-zone">
+        {confirmDelete ? (
+          <div className="goal-delete-confirm">
+            <span className="small">Delete this goal for good?</span>
+            <Button variant="destructive" size="sm" ariaLabel="Confirm delete" onClick={async () => { try { await api.deleteGoal(goal.id); onDeleted(); } catch { /* error handler */ } }}>Confirm delete</Button>
+            <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+          </div>
+        ) : (
+          <Button variant="destructive" ariaLabel="Delete goal" onClick={() => setConfirmDelete(true)}>Delete goal</Button>
+        )}
       </div>
     </div>
   );

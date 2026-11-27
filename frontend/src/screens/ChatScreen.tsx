@@ -5,6 +5,7 @@ import { Md, timeOf } from '../utils/md';
 import { Avatar } from '../avatar/Avatar';
 import { LiveBrowserCard } from '../components/LiveBrowserCard';
 import { VoiceSheet, fmtDuration, type VoiceSummary } from '../voice/VoiceSheet';
+import { IconButton, IconCopy, IconThumbUp, IconThumbDown, IconRetry, IconEdit, IconExternal, IconFile, IconMic, IconPhone, IconClose } from '../components/icons';
 
 const SUGGESTIONS = ['What should we cook this week?', 'Remind me about daycare pickup', "Plan Mia's birthday"];
 
@@ -14,6 +15,46 @@ type Worker = { index: number; status: string; task?: string };
 function timeSep(ts: number, prev: number | null): string | null {
   if (prev != null && ts - prev > 300) return timeOf(ts);
   return null;
+}
+
+/* "Source: <url>" lines become compact link chips (favicon/domain + open). */
+function extractSources(text: string): { clean: string; sources: string[] } {
+  const sources: string[] = [];
+  const clean = text
+    .split('\n')
+    .filter((line) => {
+      const m = line.match(/^\s*Source\s*:\s*(https?:\/\/\S+)\s*$/i);
+      if (m && m[1]) { sources.push(m[1].replace(/[.,;:'"]+$/, '')); return false; }
+      return true;
+    })
+    .join('\n')
+    .trimEnd();
+  return { clean, sources };
+}
+
+function domainOf(url: string): string {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+}
+
+function SourceChips({ urls }: { urls: string[] }) {
+  return (
+    <>
+      {urls.map((url, i) => (
+        <a key={i} className="source-chip" href={url} target="_blank" rel="noopener noreferrer" title={url}>
+          <img src={`https://${domainOf(url)}/favicon.ico`} alt="" width={16} height={16} onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+          <span className="source-domain">{domainOf(url)}</span>
+          <IconExternal size={14} />
+        </a>
+      ))}
+    </>
+  );
+}
+
+function loadMsgVotes(): Record<string, 'up' | 'down' | null> {
+  try { return JSON.parse(localStorage.getItem('lm-msg-votes') || '{}'); } catch { return {}; }
+}
+function saveMsgVotes(v: Record<string, 'up' | 'down' | null>) {
+  try { localStorage.setItem('lm-msg-votes', JSON.stringify(v)); } catch { /* ignore */ }
 }
 
 export function ChatScreen() {
@@ -56,6 +97,7 @@ export function ChatScreen() {
   const recorderRef = React.useRef<{ stop: () => void; start: () => void } | null>(null);
   const spaceHeldRef = React.useRef(false);
   const [sending, setSending] = React.useState(false);
+  const [msgVotes, setMsgVotes] = React.useState(() => loadMsgVotes());
   const [listening, setListening] = React.useState(false);
   const [browseJobId, setBrowseJobId] = React.useState<string | null>(null);
   const [voiceOpen, setVoiceOpen] = React.useState(false);
@@ -324,6 +366,37 @@ export function ChatScreen() {
     return () => el.removeEventListener('scroll', onScroll);
   }, [onScroll]);
 
+  const copyText = (text: string) => {
+    try { void navigator.clipboard?.writeText(text); } catch { /* clipboard unavailable */ }
+    pushToast('Copied');
+  };
+  const toggleVote = (id: string, kind: 'up' | 'down') => {
+    setMsgVotes((prev) => {
+      const next = { ...prev };
+      next[id] = next[id] === kind ? null : kind;
+      saveMsgVotes(next);
+      return next;
+    });
+  };
+  const retry = (msgId: string) => {
+    const idx = messages.findIndex((x) => x.id === msgId);
+    if (idx < 0) return;
+    for (let i = idx - 1; i >= 0; i--) {
+      const prev = messages[i];
+      if (prev && prev.who === 'user') { void send(prev.text); return; }
+    }
+    pushToast('Nothing to retry.');
+  };
+  const editMessage = (msgId: string) => {
+    const idx = messages.findIndex((x) => x.id === msgId);
+    if (idx < 0) return;
+    const target = messages[idx];
+    if (!target) return;
+    setMessages((prev) => prev.slice(0, idx));
+    setInput(target.text);
+    window.setTimeout(() => document.getElementById('chat-input')?.focus(), 0);
+  };
+
   let prevTs: number | null = null;
   let prevWho: string | null = null;
   const items: React.ReactNode[] = [];
@@ -334,13 +407,30 @@ export function ChatScreen() {
     const same = prevWho === m.who && !sep;
     const style = same ? { marginBottom: 2 } : undefined;
     prevWho = m.who;
-    if (m.who === 'user') items.push(<div key={m.id} className="msg user" style={style}>{m.text}</div>);
-    else {
+    if (m.who === 'user') {
       items.push(
-        <React.Fragment key={m.id}>
-          <div className="msg bot" style={m.receipt ? undefined : style}><Md text={m.text} /></div>
+        <div key={m.id} className="msg-wrap msg-wrap-user" style={style} data-testid="msg-row">
+          <div className="msg user">{m.text}</div>
+          <div className="msg-actions" data-testid="msg-actions">
+            <IconButton label="Copy message" testId="msg-copy" onClick={() => copyText(m.text)}><IconCopy size={18} /></IconButton>
+            <IconButton label="Edit message" testId="msg-edit" onClick={() => editMessage(m.id)}><IconEdit size={18} /></IconButton>
+          </div>
+        </div>,
+      );
+    } else {
+      const { clean, sources } = extractSources(m.text);
+      items.push(
+        <div key={m.id} className="msg-wrap msg-wrap-bot" style={m.receipt ? undefined : style} data-testid="msg-row">
+          <div className="msg bot"><Md text={clean} /></div>
+          {sources.length > 0 && <div className="source-chips" data-testid="source-chips"><SourceChips urls={sources} /></div>}
+          <div className="msg-actions" data-testid="msg-actions">
+            <IconButton label="Copy message" testId="msg-copy" onClick={() => copyText(m.text)}><IconCopy size={18} /></IconButton>
+            <IconButton label="Good response" testId="msg-good" pressed={msgVotes[m.id] === 'up'} onClick={() => toggleVote(m.id, 'up')}><IconThumbUp size={18} /></IconButton>
+            <IconButton label="Bad response" testId="msg-bad" pressed={msgVotes[m.id] === 'down'} onClick={() => toggleVote(m.id, 'down')}><IconThumbDown size={18} /></IconButton>
+            <IconButton label="Retry" testId="msg-retry" onClick={() => retry(m.id)}><IconRetry size={18} /></IconButton>
+          </div>
           {m.receipt && <div className="receipt">{m.receipt}</div>}
-        </React.Fragment>,
+        </div>,
       );
     }
   });
@@ -407,8 +497,8 @@ export function ChatScreen() {
         <footer className="chat-footer">
           {showScrollBtn && <button className="scroll-bottom" aria-label="Scroll to bottom" title="Scroll to bottom" onClick={scroll}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>}
           {pendingName && <div className="composer-note">Attached: {pendingName} (will be downscaled before sending).</div>}
-          {pendingDoc && <div className="composer-note" data-testid="composer-doc-chip">📄 {pendingDoc.name} <button type="button" aria-label="Remove attachment" onClick={() => setPendingDoc(null)}>×</button></div>}
-          {pendingAudio && <div className="composer-note" data-testid="composer-audio-chip">🎙 {pendingAudio.name} <button type="button" aria-label="Remove attachment" onClick={() => setPendingAudio(null)}>×</button></div>}
+          {pendingDoc && <div className="composer-note" data-testid="composer-doc-chip"><IconFile size={14} /> {pendingDoc.name} <button type="button" aria-label="Remove attachment" onClick={() => setPendingDoc(null)}><IconClose size={14} /></button></div>}
+          {pendingAudio && <div className="composer-note" data-testid="composer-audio-chip"><IconMic size={14} /> {pendingAudio.name} <button type="button" aria-label="Remove attachment" onClick={() => setPendingAudio(null)}><IconClose size={14} /></button></div>}
           <div className="chat-composer" role="form" aria-label="Message composer" data-testid="chat-composer">
             <button className="icon-btn composer-btn" data-testid="composer-attach" title="Attach an image, document, or audio file" aria-label="Attach image, document, or audio" onClick={() => fileRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
             <input id="chat-input" data-testid="chat-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message Little Muse…" aria-label="Chat message" autoComplete="off" enterKeyHint="send" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }} />
@@ -433,7 +523,7 @@ function VoiceCallCard({ call }: { call: api.VoiceCallRecord }) {
   return (
     <div className="voice-call-card" data-testid="voice-call-card">
       <button type="button" className="voice-call-card-head" data-testid="voice-call-card-head" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        <span aria-hidden="true">📞</span> Voice call · {fmtDuration(call.duration_sec)} · ${(Number(call.cost_usd) || 0).toFixed(4)}
+        <IconPhone size={16} /> Voice call · {fmtDuration(call.duration_sec)} · ${(Number(call.cost_usd) || 0).toFixed(4)}
       </button>
       {expanded && (
         <div className="voice-call-card-body" data-testid="voice-call-card-body">
