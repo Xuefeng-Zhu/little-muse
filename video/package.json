@@ -1,0 +1,24 @@
+{
+  "name": "little-muse-video",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio",
+    "render": "remotion render LittleMuseDemo out/little-muse-demo.mp4 --concurrency=2 --gl=swangle --browser-executable=/workspace/tools/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux-arm64/chrome-headless-shell",
+    "still": "remotion still LittleMuseDemo --frame=100"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.0",
+    "@remotion/google-fonts": "^4.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}
