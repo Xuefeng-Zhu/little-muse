@@ -63,12 +63,12 @@ export function GoalsScreen() {
     const isDone = g.progress >= 100;
     const next = (g.milestones || []).find((m) => !m.done);
     return (
-      <div key={g.id} className={`list-row${detail?.id === g.id ? ' is-selected' : ''}`} role="button" tabIndex={0} aria-label={`Open ${g.title}`} onClick={() => setDetail(g)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetail(g); } }} style={{ cursor: 'pointer' }}>
-        <button className={`row-check${isDone ? ' checked' : ''}`} role="checkbox" aria-checked={isDone} aria-label={`${isDone ? 'Reopen ' : 'Complete '}${g.title}`} onClick={(e) => { e.stopPropagation(); void toggle(g); }}>
+      <div key={g.id} className={`list-row${detail?.id === g.id ? ' is-selected' : ''}`}>
+        <button className={`row-check${isDone ? ' checked' : ''}`} role="checkbox" aria-checked={isDone} aria-label={`${isDone ? 'Reopen ' : 'Complete '}${g.title}`} onClick={() => void toggle(g)}>
           {isDone ? '✓' : ''}
         </button>
         <span className="list-main">
-          <span className="list-title">{g.title}</span>
+          <button type="button" className="list-title list-title-btn" aria-label={`Open ${g.title}`} onClick={() => setDetail(g)}>{g.title}</button>
           <span className="list-sub">{next ? `Next: ${next.title}` : g.description || `${g.progress}% complete`}</span>
           <span className="goalbar" style={{ marginTop: 6 }}><div style={{ width: `${g.progress}%` }} /></span>
         </span>
@@ -172,7 +172,7 @@ function GoalDetailBody({ goal, onChange, onToggleMilestone, onDeleted }: { goal
         <button className="secondary" onClick={async () => { await api.setGoalProgress(goal.id, progress); await onChange(); }}>Set</button>
       </div>
       <div className="actions" style={{ marginTop: 16 }}>
-        <button type="button" className="secondary" aria-label={`Delete ${goal.title}`} onClick={async () => { try { await api.deleteGoal(goal.id); onDeleted(); } catch { /* error handler */ } }}>Delete goal</button>
+        <button type="button" className="secondary" aria-label="Delete goal" onClick={async () => { try { await api.deleteGoal(goal.id); onDeleted(); } catch { /* error handler */ } }}>Delete goal</button>
       </div>
     </div>
   );
