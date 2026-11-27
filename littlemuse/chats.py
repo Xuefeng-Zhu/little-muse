@@ -200,15 +200,36 @@ class ChatStore:
             finally:
                 con.close()
 
-    def messages(self, chat_id: int) -> list:
+    def messages(self, chat_id: int, *, before: int | None = None,
+                 limit: int | None = None) -> list:
+        """Messages oldest-first. `before` keeps only id < before (the
+        cursor); `limit` returns the latest `limit` rows of the filtered
+        set.  Without either argument returns the full history."""
         with self._lock:
             con = self._connect()
             try:
-                rows = con.execute(
-                    "SELECT id, chat_id, role, content, ts, via FROM messages "
-                    "WHERE chat_id=? ORDER BY id",
-                    (chat_id,),
-                ).fetchall()
+                if limit is None and before is None:
+                    rows = con.execute(
+                        "SELECT id, chat_id, role, content, ts, via FROM messages "
+                        "WHERE chat_id=? ORDER BY id",
+                        (chat_id,),
+                    ).fetchall()
+                elif before is not None:
+                    n = max(1, int(limit or 30))
+                    rows = con.execute(
+                        "SELECT id, chat_id, role, content, ts, via FROM messages "
+                        "WHERE chat_id=? AND id<? ORDER BY id DESC LIMIT ?",
+                        (chat_id, before, n),
+                    ).fetchall()
+                    rows = list(reversed(rows))
+                else:
+                    n = max(1, int(limit))
+                    rows = con.execute(
+                        "SELECT id, chat_id, role, content, ts, via FROM messages "
+                        "WHERE chat_id=? ORDER BY id DESC LIMIT ?",
+                        (chat_id, n),
+                    ).fetchall()
+                    rows = list(reversed(rows))
             finally:
                 con.close()
         return [
@@ -216,6 +237,25 @@ class ChatStore:
              "ts": r[4], "via": r[5]}
             for r in rows
         ]
+
+    def has_older(self, chat_id: int, before: int | None = None) -> bool:
+        """True when a row older than `before` (or any row) exists."""
+        with self._lock:
+            con = self._connect()
+            try:
+                if before is None:
+                    row = con.execute(
+                        "SELECT 1 FROM messages WHERE chat_id=? LIMIT 1",
+                        (chat_id,),
+                    ).fetchone()
+                else:
+                    row = con.execute(
+                        "SELECT 1 FROM messages WHERE chat_id=? AND id<? LIMIT 1",
+                        (chat_id, before),
+                    ).fetchone()
+            finally:
+                con.close()
+        return row is not None
 
     def history(self, chat_id: int) -> list:
         """Prompt-ready [{role, content}] (summary first, then live turns)."""

@@ -87,3 +87,42 @@ def test_summary_via_api(settings, app_client):
     detail = app_client.get(f"/api/chats/{chat['id']}").json()
     assert detail["chat"]["summary"] != ""
     assert len(detail["messages"]) <= 8 + 2  # pruned to recent turns
+
+
+def test_messages_pagination_store(chat_store):
+    chat = chat_store.create_chat("Paged")
+    ids = [chat_store.add_message(chat["id"], "user", f"m{i}")["id"] for i in range(5)]
+    assert [m["id"] for m in chat_store.messages(chat["id"], limit=3)] == ids[-3:]
+    assert [m["id"] for m in chat_store.messages(chat["id"], before=ids[-3], limit=2)] == ids[:2]
+    assert chat_store.has_older(chat["id"], before=ids[0]) is False
+    assert chat_store.has_older(chat["id"], before=ids[-1]) is True
+    assert len(chat_store.messages(chat["id"])) == 5
+
+
+def test_chat_detail_returns_latest_30_and_has_more(app_client):
+    chat = app_client.post("/api/chats", json={"name": "Long paged"}).json()
+    for i in range(35):
+        app_client.post(f"/api/chats/{chat['id']}/messages", json={"message": f"q{i}"})
+    detail = app_client.get(f"/api/chats/{chat['id']}").json()
+    assert len(detail["messages"]) == 30
+    assert detail["has_more"] is True
+    assert detail["messages"][-2]["content"] == "q34"
+
+
+def test_older_messages_endpoint_paging_and_404(app_client):
+    chat = app_client.post("/api/chats", json={"name": "Older"}).json()
+    for i in range(40):
+        app_client.post(f"/api/chats/{chat['id']}/messages", json={"message": f"t{i}"})
+    detail = app_client.get(f"/api/chats/{chat['id']}").json()
+    assert len(detail["messages"]) == 30 and detail["has_more"] is True
+    first = detail["messages"][0]["id"]
+    older = app_client.get(f"/api/chats/{chat['id']}/messages", params={"before": first, "limit": 30})
+    assert older.status_code == 200
+    om = older.json()["messages"]
+    assert om and all(m["id"] < first for m in om)
+    assert older.json()["has_more"] is True
+    oldest = om[0]["id"]
+    tail = app_client.get(f"/api/chats/{chat['id']}/messages", params={"before": oldest, "limit": 30})
+    assert tail.json()["messages"] and tail.json()["has_more"] is False
+    assert app_client.get("/api/chats/999999/messages").status_code == 404
+    assert app_client.get(f"/api/chats/{chat['id']}/messages", params={"limit": 2}).json()["messages"]

@@ -659,7 +659,21 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         chat = chats.get(chat_id)
         if chat is None:
             return JSONResponse({"error": "chat not found"}, status_code=404)
-        return {"chat": chat, "messages": chats.messages(chat_id)}
+        limit = 30
+        msgs = chats.messages(chat_id, limit=limit)
+        first_id = msgs[0]["id"] if msgs else None
+        has_more = chats.has_older(chat_id, before=first_id) if first_id is not None else False
+        return {"chat": chat, "messages": msgs, "has_more": has_more}
+
+    @app.get("/api/chats/{chat_id}/messages")
+    def get_chat_messages(chat_id: int, before: int | None = None, limit: int = 30):
+        if chats.get(chat_id) is None:
+            return JSONResponse({"error": "chat not found"}, status_code=404)
+        n = max(1, min(int(limit or 30), 100))
+        msgs = chats.messages(chat_id, before=before, limit=n)
+        first_id = msgs[0]["id"] if msgs else before
+        has_more = chats.has_older(chat_id, before=first_id) if first_id is not None else False
+        return {"messages": msgs, "has_more": has_more}
 
     @app.post("/api/chats/{chat_id}/rename")
     def rename_chat(chat_id: int, body: RenameChatRequest):
