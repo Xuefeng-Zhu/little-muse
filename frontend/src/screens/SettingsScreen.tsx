@@ -70,7 +70,7 @@ export function SettingsScreen() {
   const spent = budget?.spent ?? 0;
   const pct = cap ? Math.min(100, (100 * spent) / cap) : 0;
 
-  const SECTIONS = ['Little Muse', 'Model', 'Budget', 'Connectors', 'Skills', 'Appearance', 'Data'];
+  const SECTIONS = ['Little Muse', 'Model', 'Budget', 'Connectors', 'Voice', 'Skills', 'Appearance', 'Data'];
 
   return (
     <div className="page-scroll">
@@ -188,6 +188,17 @@ export function SettingsScreen() {
           </ListGroup>
           </section>
 
+          <section className="settings-section" data-name="Voice" data-active={section === 'Voice'}>
+          <SectionLabel>Voice</SectionLabel>
+          <ListGroup>
+            <VoiceSettings settings={userSettings} onChange={async (patch) => {
+              const next = await api.putUserSettings(patch);
+              setUserSettings(next);
+              pushToast('Voice settings saved.');
+            }} />
+          </ListGroup>
+          </section>
+
           <section className="settings-section" data-name="Skills" data-active={section === 'Skills'}>
           <SectionLabel>Skills</SectionLabel>
           <SkillsScreen bare />
@@ -213,6 +224,36 @@ export function SettingsScreen() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function VoiceSettings({ settings, onChange }: {
+  settings: api.UserSettings | null;
+  onChange: (patch: { voice_max_call_seconds?: number; voice_auto_end?: boolean }) => Promise<void>;
+}) {
+  const [maxSeconds, setMaxSeconds] = React.useState<number>(Number(settings?.voice_max_call_seconds) || 600);
+  const autoEnd = settings?.voice_auto_end !== false;
+  React.useEffect(() => { setMaxSeconds(Number(settings?.voice_max_call_seconds) || 600); }, [settings?.voice_max_call_seconds]);
+  return (
+    <div className="voice-settings" data-testid="voice-settings">
+      <label className="browse-toggle" data-testid="voice-max-length">
+        <span className="list-main">
+          <span className="list-title">Max call length</span>
+          <span className="list-sub">Voice calls auto-end after this long (default 10 minutes)</span>
+        </span>
+        <input type="number" min={30} max={3600} step={30} value={maxSeconds} aria-label="Max call length in seconds"
+          onChange={(e) => setMaxSeconds(Number(e.target.value))}
+          onBlur={() => void onChange({ voice_max_call_seconds: Math.max(30, Math.min(3600, maxSeconds || 600)) })} />
+      </label>
+      <label className="browse-toggle" data-testid="voice-auto-end">
+        <span className="list-main">
+          <span className="list-title">Auto-end calls</span>
+          <span className="list-sub">End the call automatically at the max length</span>
+        </span>
+        <input type="checkbox" aria-label="Auto-end voice calls" checked={autoEnd}
+          onChange={(e) => void onChange({ voice_auto_end: e.target.checked })} />
+      </label>
     </div>
   );
 }

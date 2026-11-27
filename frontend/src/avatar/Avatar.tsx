@@ -7,12 +7,14 @@ const STATE_LABEL: Record<string, string> = {
   working: 'working',
   happy: 'happy',
   'needs-you': 'needs you',
+  talk: 'talking',
 };
 
-export function Avatar({ size = 'md', state = null, idleLong = false }: { size?: 'sm' | 'md' | 'lg' | 'xl'; state?: string | null; idleLong?: boolean }) {
+export function Avatar({ size = 'md', state = null, idleLong = false, scale = null }: { size?: 'sm' | 'md' | 'lg' | 'xl'; state?: string | null; idleLong?: boolean; scale?: number | null }) {
   const profile = useAppStore((s) => s.profile);
   const storeState = useAppStore((s) => s.avatarState());
-  const st = state ?? storeState;
+  const voiceMouth = useAppStore((s) => s.voiceMouth);
+  const st = state ?? voiceMouth ?? storeState;
   const holder = size === 'sm' ? 'avatar-holder-sm' : size === 'lg' ? 'avatar-holder-lg' : size === 'xl' ? 'avatar-holder-xl' : 'avatar-holder';
   const showBadge = st === 'needs-you';
   const name = profile.name || 'Little Muse';
@@ -33,9 +35,9 @@ export function Avatar({ size = 'md', state = null, idleLong = false }: { size?:
   return (
     <span className={cls}>
       <span className={`av-illus-wrap${idleLong ? ' idle-long' : ''}`} data-state={st} data-testid="avatar-illus" role="img" aria-label={label}>
-        <span className="av-illus">
+        <span className="av-illus" style={scale != null && scale !== 1 ? { transform: `scale(${scale})`, transformOrigin: '50% 100%' } : undefined}>
           {AVATAR_FRAMES.map((f) => (
-            <img key={f} className={`av-frame av-frame-${f}`} data-frame={f} src={avatarSrc(character, f, 128)} srcSet={avatarSrcSet(character, f)} sizes="128px" alt="" draggable={false} />
+            <img key={f} className={`av-frame av-frame-${f}`} data-frame={f} data-testid={f === 'talk' || f === 'thinking' ? (f === 'talk' ? 'avatar-frame-talk' : 'avatar-frame-thinking') : undefined} src={avatarSrc(character, f, 128)} srcSet={avatarSrcSet(character, f)} sizes="128px" alt="" draggable={false} />
           ))}
           <span className="av-glow" aria-hidden="true" />
           <span className="av-bubble" aria-hidden="true"><i /><i /><i /></span>

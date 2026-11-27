@@ -18,7 +18,7 @@ export type ScheduleItem = { id: number; kind: string; title: string; status: st
 export type Approval = { id: number; kind: string; title: string; status: string; payload: Record<string, unknown>; note?: string };
 export type EmailItem = { subject?: string; from_addr?: string; ts?: number; body?: string };
 export type Connector = { name: string; enabled: boolean; key_env: string; key_present: boolean; via_gateway: boolean; gateway_base_url: string | null; connected_via: string | null };
-export type UserSettings = { browse_enabled: boolean | null; browse_effective: boolean; browse_discovered: boolean; approval_policy: Record<string, string>; agentmail_inbox_id: string | null; agentmail_email: string | null; agentmail_display_name: string | null };
+export type UserSettings = { browse_enabled: boolean | null; browse_effective: boolean; browse_discovered: boolean; approval_policy: Record<string, string>; agentmail_inbox_id: string | null; agentmail_email: string | null; agentmail_display_name: string | null; voice_max_call_seconds: number; voice_auto_end: boolean };
 export type BrowseJob = { id: string; goal: string; status: string; current_step: string; current_url: string; last_frame: string; summary: string; error: string };
 export type AgentmailSettings = { configured: boolean; inbox_id: string | null; email: string | null; display_name: string | null; inboxes: { inbox_id?: string; id?: string; email?: string; display_name?: string }[] };
 export type LedgerCall = { ts_iso: string; feature: string; cost_usd: number; status: string };
@@ -117,6 +117,14 @@ export const agentmailInboxes = () => api<Record<string, unknown>>('/api/agentma
 export const browserbaseSession = () => api<Record<string, unknown>>('/api/browserbase/session');
 export const browserbaseFetch = (url: string) => post<Record<string, unknown>>('/api/browserbase/fetch', { payload: { url } });
 export const vocalStatus = () => api<Record<string, unknown>>('/api/vocal/status');
+// -- real-time voice mode (Vocal Bridge: STT/TTS/turn-taking only) --
+export type VoiceTurnResult = { text: string; cost_usd: number; readonly?: boolean; mode?: string; error?: string };
+export type VoiceCallSummary = { durationSec: number; costUsd: number; captions: { role: string; text: string }[] };
+export type VoiceCallRecord = { id: number; chat_id: number; started_at: number; duration_sec: number; cost_usd: number; captions: { role: string; text: string }[] };
+export const getVoiceToken = (participant_name: string) => api<Record<string, unknown> & { error?: string }>('/api/voice/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ participant_name }) });
+export const postVoiceTurn = (chat_id: number, text: string) => post<VoiceTurnResult>('/api/voice/turn', { chat_id, text });
+export const listVoiceCalls = (chat_id: number) => api<{ calls: VoiceCallRecord[] }>(`/api/voice/calls?chat_id=${chat_id}`);
+export const recordVoiceCall = (chat_id: number, started_at: number, duration_sec: number, cost_usd: number, captions: { role: string; text: string }[]) => post<VoiceCallRecord>('/api/voice/calls', { chat_id, started_at, duration_sec, cost_usd, captions });
 export const vocalCallToken = () => post<Record<string, unknown>>('/api/vocal/call-token');
 // -- home / feed / ideas / goals / consolidation --
 export const getHome = () => api<Record<string, unknown>>('/api/home');
@@ -139,7 +147,7 @@ export const getLedger = (limit = 50) => api<{ calls: LedgerCall[] }>(`/api/ledg
 export const resetBudget = () => post<{ ok: boolean }>('/api/budget/reset');
 // -- user settings / browse / agentmail --
 export const getUserSettings = () => api<UserSettings>('/api/user-settings');
-export const putUserSettings = (body: { browse_enabled?: boolean | null; approval_policy?: Record<string, string> }) => put<UserSettings>('/api/user-settings', body);
+export const putUserSettings = (body: { browse_enabled?: boolean | null; approval_policy?: Record<string, string>; voice_max_call_seconds?: number; voice_auto_end?: boolean }) => put<UserSettings>('/api/user-settings', body);
 export const browseStart = (goal: string, start_url?: string | null) => post<{ job_id: string; status: string }>('/api/browse/start', { goal, start_url: start_url ?? null });
 export const browseGet = (jobId: string) => api<BrowseJob>(`/api/browse/${jobId}`);
 export const agentmailSettings = () => api<AgentmailSettings>('/api/agentmail/settings');

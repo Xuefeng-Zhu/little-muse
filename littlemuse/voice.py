@@ -34,7 +34,7 @@ UNAVAILABLE_MESSAGE = (
 
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])")
 _LEADING_MARK = re.compile(r"^\s*(?:[-*•>]|\d+[.)])\s*")
-_MD_CHARS = re.compile(r"[*_`#~>-]")
+_MD_CHARS = re.compile(r"[*_`#~]")
 
 
 def format_voice_reply(text: str) -> str:
@@ -46,6 +46,9 @@ def format_voice_reply(text: str) -> str:
     """
     cleaned: list[str] = []
     for line in (text or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):  # heading: structure, not speech
+            continue
         line = _LEADING_MARK.sub("", line).strip()
         if not line:
             continue

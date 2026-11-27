@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import * as api from '../api';
 
-export type AvatarState = 'idle' | 'thinking' | 'working' | 'happy' | 'needs-you';
+export type AvatarState = 'idle' | 'thinking' | 'working' | 'happy' | 'needs-you' | 'talk';
 export type Theme = 'light' | 'dark' | 'auto';
 
 // Pure: mirrors avatar.js _deriveState (real status only, no fake states).
@@ -107,6 +107,7 @@ type AppState = {
   status: StatusSlice; streaming: boolean; streamKind: 'thinking' | 'working';
   happyUntil: number; now: number; approvalsPending: number;
   toasts: Toast[]; err: string | null; banner: string | null;
+  voiceMouth: 'talk' | 'thinking' | null;
   setTheme: (t: Theme) => void; setDrawerOpen: (open: boolean) => void;
   setStatusOpen: (open: boolean) => void; setAvatarPickerOpen: (open: boolean) => void;
   setStatusTab: (t: StatusTab) => void; setStatusFocus: (f: StatusFocus) => void;
@@ -117,6 +118,7 @@ type AppState = {
   setHealth: (h: api.Health) => void; setStatus: (s: StatusSlice) => void;
   setStreaming: (on: boolean, kind?: 'thinking' | 'working') => void;
   triggerHappy: () => void; setNow: (n: number) => void; setApprovalsPending: (n: number) => void;
+  setVoiceMouth: (m: 'talk' | 'thinking' | null) => void;
   pushToast: (text: string) => void; dismissToast: (id: number) => void;
   setErr: (e: string | null) => void; setBanner: (b: string | null) => void;
   avatarState: () => AvatarState;
@@ -144,7 +146,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   chats: [], currentChatId: null, budget: null, health: null,
   status: { text: 'Idle', statusKind: 'idle', streaming: false, backgroundRunning: false, approvalsWaiting: 0, readonly: false },
   streaming: false, streamKind: 'thinking', happyUntil: 0, now: Date.now(), approvalsPending: 0,
-  toasts: [], err: null, banner: null,
+  toasts: [], err: null, banner: null, voiceMouth: null,
   setTheme: (t) => { try { localStorage.setItem('lm-theme', t); } catch { /* ignore */ } applyTheme(t); set({ theme: t }); },
   setDrawerOpen: (open) => set({ drawerOpen: open }),
   setStatusOpen: (open) => set({ statusOpen: open }),
@@ -164,6 +166,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   triggerHappy: () => set({ happyUntil: Date.now() + 2500, now: Date.now() }),
   setNow: (n) => set({ now: n }),
   setApprovalsPending: (n) => set({ approvalsPending: n }),
+  setVoiceMouth: (m) => set({ voiceMouth: m }),
   pushToast: (text) => { const id = ++toastId; set((s) => ({ toasts: [...s.toasts, { id, text }] })); setTimeout(() => get().dismissToast(id), 3600); },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   setErr: (e) => set({ err: e }),

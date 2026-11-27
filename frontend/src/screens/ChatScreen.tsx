@@ -4,6 +4,7 @@ import * as api from '../api';
 import { Md, timeOf } from '../utils/md';
 import { Avatar } from '../avatar/Avatar';
 import { LiveBrowserCard } from '../components/LiveBrowserCard';
+import { VoiceSheet, fmtDuration, type VoiceSummary } from '../voice/VoiceSheet';
 
 const SUGGESTIONS = ['What should we cook this week?', 'Remind me about daycare pickup', "Plan Mia's birthday"];
 
@@ -45,6 +46,10 @@ export function ChatScreen() {
   const [sending, setSending] = React.useState(false);
   const [listening, setListening] = React.useState(false);
   const [browseJobId, setBrowseJobId] = React.useState<string | null>(null);
+  const [voiceOpen, setVoiceOpen] = React.useState(false);
+  const [voiceCalls, setVoiceCalls] = React.useState<api.VoiceCallRecord[]>([]);
+  const health = useAppStore((s) => s.health);
+  const isMock = health?.provider === 'mock';
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const abortRef = React.useRef<AbortController | null>(null);
@@ -64,7 +69,31 @@ export function ChatScreen() {
     try { const d = await api.getInbox(); setApprovals((d.approvals || []).filter((a) => a.status === 'pending')); } catch { /* ignore */ }
   }, []);
 
+  const loadVoiceCalls = React.useCallback(async (id: number) => {
+    try {
+      const d = await api.listVoiceCalls(id);
+      setVoiceCalls(d.calls || []);
+    } catch { setVoiceCalls([]); }
+  }, []);
+
   React.useEffect(() => { if (currentChatId != null) void loadMessages(currentChatId); else setMessages([]); void loadApprovals(); }, [currentChatId, loadMessages, loadApprovals]);
+
+  React.useEffect(() => { if (currentChatId != null) void loadVoiceCalls(currentChatId); else setVoiceCalls([]); }, [currentChatId, loadVoiceCalls]);
+
+  const openVoice = async () => {
+    if (currentChatId == null) {
+      try {
+        const c = await api.createChat('Untitled chat');
+        setCurrentChatId(c.id);
+      } catch { return; }
+    }
+    setVoiceOpen(true);
+  };
+
+  const onVoiceFinished = (_summary: VoiceSummary) => {
+    const id = useAppStore.getState().currentChatId;
+    if (id != null) void loadVoiceCalls(id);
+  };
 
   React.useEffect(() => { scroll(); }, [messages, streamBubble, thinking, workers, scroll]);
 
@@ -175,6 +204,7 @@ export function ChatScreen() {
         <h1>Chat</h1>
         <span className="chat-head-sub">Ask, remind, plan</span>
         <span className="chat-head-spacer" />
+        <button className="icon-btn icon-btn-sm" data-testid="chat-talk" aria-label="Talk" title="Talk" onClick={() => void openVoice()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2m3-6v12m3-15v18m3-15v12m3-9v6" /></svg></button>
         <button className="icon-btn icon-btn-sm chat-rail-toggle" aria-haspopup="dialog" aria-label="Open status" title="Open status" onClick={() => setStatusOpen(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg>
         </button>
@@ -186,6 +216,7 @@ export function ChatScreen() {
             {loading && <div className="small"><span className="spinner" /> Loading…</div>}
             {summary && <div className="small">Earlier turns summarized: {summary}</div>}
             {items}
+            {voiceCalls.map((call) => <VoiceCallCard key={call.id} call={call} />)}
             {workers.map((w, i) => <div key={i} className="worker-chip">Worker {w.index}: {w.status}{w.task ? ` — ${w.task}` : ''}</div>)}
             {browseJobId && <LiveBrowserCard jobId={browseJobId} onStop={() => abortRef.current?.abort()} />}
             {approvals.map((a) => (
@@ -229,13 +260,37 @@ export function ChatScreen() {
             <button className="icon-btn composer-btn" data-testid="composer-attach" title="Attach an image (auto-downscaled)" aria-label="Attach image" onClick={() => fileRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
             <input id="chat-input" data-testid="chat-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message Little Muse…" aria-label="Chat message" autoComplete="off" enterKeyHint="send" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }} />
             <button className="icon-btn composer-btn" data-testid="composer-mic" title="Voice dictation (browser speech — free)" aria-label="Voice dictation" onClick={toggleMic} style={listening ? { color: 'var(--red)' } : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
+            <button className="icon-btn composer-btn" data-testid="composer-talk" title="Talk (real-time voice)" aria-label="Talk (real-time voice)" onClick={() => void openVoice()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2m3-6v12m3-15v18m3-15v12m3-9v6" /></svg></button>
             <button className={`send-btn${input.trim() ? ' has-text' : ''}`} data-testid="composer-send" aria-label="Send message" title="Send message" disabled={sending} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => attach(e.target.files?.[0])} />
           </div>
         </footer>
       </div>
+      {isMock && !voiceOpen && (
+        <button className="demo-call-btn" data-testid="demo-call" title="Play a scripted voice call (no network)" onClick={() => void openVoice()}>Demo call</button>
+      )}
       </div>
+      <VoiceSheet open={voiceOpen} chatId={currentChatId} demo={isMock} onClose={() => setVoiceOpen(false)} onFinished={onVoiceFinished} />
     </section>
+  );
+}
+
+function VoiceCallCard({ call }: { call: api.VoiceCallRecord }) {
+  const [expanded, setExpanded] = React.useState(false);
+  return (
+    <div className="voice-call-card" data-testid="voice-call-card">
+      <button type="button" className="voice-call-card-head" data-testid="voice-call-card-head" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <span aria-hidden="true">📞</span> Voice call · {fmtDuration(call.duration_sec)} · ${(Number(call.cost_usd) || 0).toFixed(4)}
+      </button>
+      {expanded && (
+        <div className="voice-call-card-body" data-testid="voice-call-card-body">
+          {(call.captions || []).map((c, i) => (
+            <div key={i} className={`voice-caption-${c.role}`}>{c.role === 'user' ? 'You:' : 'Little Muse:'} {c.text}</div>
+          ))}
+          {!call.captions?.length && <div className="small">No captions recorded.</div>}
+        </div>
+      )}
+    </div>
   );
 }
 
