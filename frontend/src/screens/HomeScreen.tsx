@@ -32,7 +32,16 @@ export function HomeScreen() {
   const [loading, setLoading] = React.useState(true);
   const [ask, setAsk] = React.useState('');
   const status = useAppStatus();
-  const go = React.useCallback((r: string) => { window.location.hash = `#/${r}`; }, []);
+  const openStatusTab = useAppStore((s) => s.openStatusTab);
+  const setDiscoverTab = useAppStore((s) => s.setDiscoverTab);
+  const setSettingsSection = useAppStore((s) => s.setSettingsSection);
+  const go = React.useCallback((r: string) => {
+    if (r === 'reminders') { openStatusTab('activity', 'scheduled'); return; }
+    if (r === 'feed') { setDiscoverTab('feed'); window.location.hash = '#/discover/feed'; return; }
+    if (r === 'inbox') { openStatusTab('inbox'); return; }
+    if (r === 'budget') { setSettingsSection('Budget'); window.location.hash = '#/settings'; return; }
+    window.location.hash = `#/${r}`;
+  }, [openStatusTab, setDiscoverTab, setSettingsSection]);
   const askChat = React.useCallback(() => {
     const text = ask.trim();
     if (!text) return;

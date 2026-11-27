@@ -7,27 +7,12 @@ import { ToastHost } from './components/ui';
 import { ChatScreen } from './screens/ChatScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { HomeScreen } from './screens/HomeScreen';
-import { FeedScreen } from './screens/FeedScreen';
-import { IdeasScreen } from './screens/IdeasScreen';
+import { DiscoverScreen } from './screens/DiscoverScreen';
 import { GoalsScreen } from './screens/GoalsScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
-import { TimelineScreen } from './screens/TimelineScreen';
-import { RemindersScreen } from './screens/RemindersScreen';
-import { InboxScreen } from './screens/InboxScreen';
-import { MemoryScreen } from './screens/MemoryScreen';
-import { SkillsScreen } from './screens/SkillsScreen';
-import { BudgetScreen } from './screens/BudgetScreen';
 import { useAppStore, applyTheme } from './store/store';
 import { preloadAvatar, preloadPickerIdles } from './avatar/avatarChars';
 import * as api from './api';
-
-const SCREENS: { id: NavRoute; label: string }[] = [
-  { id: 'home', label: 'Home' }, { id: 'chat', label: 'Chat' }, { id: 'feed', label: 'Feed' },
-  { id: 'ideas', label: 'Ideas' }, { id: 'goals', label: 'Goals' }, { id: 'library', label: 'Library' },
-  { id: 'timeline', label: 'Timeline' }, { id: 'reminders', label: 'Reminders' }, { id: 'inbox', label: 'Inbox' },
-  { id: 'memory', label: 'Memory' }, { id: 'skills', label: 'Skills' }, { id: 'settings', label: 'Settings' },
-  { id: 'budget', label: 'Budget' },
-];
 
 type QsItem = { kind: string; label: string; run: () => void };
 
@@ -48,14 +33,35 @@ function QuickSwitcher({ onClose, go }: { onClose: () => void; go: (r: NavRoute)
     const needle = q.trim().toLowerCase();
     const match = (label: string) => !needle || label.toLowerCase().includes(needle);
     const out: QsItem[] = [];
-    for (const s of SCREENS) {
-      if (match(s.label)) out.push({ kind: 'Screen', label: s.label, run: () => go(s.id) });
+    const st = useAppStore.getState();
+    const nav: { label: string; run: () => void }[] = [
+      { label: 'Home', run: () => go('home') },
+      { label: 'Chat', run: () => go('chat') },
+      { label: 'Discover', run: () => go('discover') },
+      { label: 'Feed', run: () => { st.setDiscoverTab('feed'); window.location.hash = '#/discover/feed'; } },
+      { label: 'Ideas', run: () => { st.setDiscoverTab('ideas'); window.location.hash = '#/discover/ideas'; } },
+      { label: 'Goals', run: () => go('goals') },
+      { label: 'Library', run: () => go('library') },
+      { label: 'Settings', run: () => go('settings') },
+      { label: 'Activity', run: () => st.openStatusTab('activity') },
+      { label: 'Timeline', run: () => st.openStatusTab('activity', 'timeline') },
+      { label: 'Reminders', run: () => st.openStatusTab('activity', 'scheduled') },
+      { label: 'Scheduled tasks', run: () => st.openStatusTab('activity', 'scheduled') },
+      { label: 'Approvals', run: () => st.openStatusTab('approvals') },
+      { label: 'Connectors', run: () => st.openStatusTab('connectors') },
+      { label: 'Memory', run: () => st.openStatusTab('memory') },
+      { label: 'Inbox', run: () => st.openStatusTab('inbox') },
+      { label: 'Skills', run: () => { st.setSettingsSection('Skills'); go('settings'); } },
+      { label: 'Budget', run: () => { st.setSettingsSection('Budget'); go('settings'); } },
+    ];
+    for (const s of nav) {
+      if (match(s.label)) out.push({ kind: 'Screen', label: s.label, run: s.run });
     }
     for (const c of chats) {
       if (match(c.name)) out.push({ kind: 'Chat', label: c.name, run: () => { setCurrentChatId(c.id); go('chat'); } });
     }
     for (const f of files) {
-      if (match(f)) out.push({ kind: 'Memory', label: f, run: () => go('memory') });
+      if (match(f)) out.push({ kind: 'Memory', label: f, run: () => useAppStore.getState().openStatusTab('memory') });
     }
     return out;
   }, [q, chats, files, go, setCurrentChatId]);
@@ -170,17 +176,10 @@ export function App() {
   switch (route as NavRoute) {
     case 'home': screen = <HomeScreen />; break;
     case 'chat': screen = <ChatScreen />; break;
-    case 'feed': screen = <FeedScreen />; break;
-    case 'ideas': screen = <IdeasScreen />; break;
+    case 'discover': screen = <DiscoverScreen />; break;
     case 'goals': screen = <GoalsScreen />; break;
     case 'library': screen = <LibraryScreen />; break;
-    case 'timeline': screen = <TimelineScreen />; break;
-    case 'reminders': screen = <RemindersScreen />; break;
-    case 'inbox': screen = <InboxScreen />; break;
-    case 'memory': screen = <MemoryScreen />; break;
-    case 'skills': screen = <SkillsScreen />; break;
     case 'settings': screen = <SettingsScreen />; break;
-    case 'budget': screen = <BudgetScreen />; break;
     default: screen = <ChatScreen />; break;
   }
 

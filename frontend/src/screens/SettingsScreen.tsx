@@ -2,6 +2,8 @@ import React from 'react';
 import { PageHeader, SegmentedControl, Skeleton, SectionLabel, ListGroup, ListRow } from '../components/ui';
 import { useAppStore, fmtMoney, fmtRunway } from '../store/store';
 import { Avatar } from '../avatar/Avatar';
+import { SkillsScreen } from './SkillsScreen';
+import { BudgetScreen } from './BudgetScreen';
 import * as api from '../api';
 
 const CONN_META: Record<string, { label: string; sub: string; mono: string }> = {
@@ -28,7 +30,8 @@ export function SettingsScreen() {
   const [expanded, setExpanded] = React.useState<string | null>(null);
   const [connOut, setConnOut] = React.useState<Record<string, string>>({});
   const [busyAction, setBusyAction] = React.useState<string | null>(null);
-  const [section, setSection] = React.useState('Little Muse');
+  const section = useAppStore((s) => s.settingsSection);
+  const setSection = useAppStore((s) => s.setSettingsSection);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -63,7 +66,7 @@ export function SettingsScreen() {
   const spent = budget?.spent ?? 0;
   const pct = cap ? Math.min(100, (100 * spent) / cap) : 0;
 
-  const SECTIONS = ['Little Muse', 'Model', 'Budget', 'Connectors', 'Appearance', 'Data'];
+  const SECTIONS = ['Little Muse', 'Model', 'Budget', 'Connectors', 'Skills', 'Appearance', 'Data'];
 
   return (
     <div className="page-scroll">
@@ -109,9 +112,9 @@ export function SettingsScreen() {
               title={`${fmtMoney(spent)} of ${fmtMoney(cap)}`}
               subtitle={`${Number(budget?.cache_hit_pct ?? 0).toFixed(0)}% cached · runway ${fmtRunway(budget?.projected_days)}`}
               trailing={<span className="budget-ring" aria-hidden="true" style={{ marginLeft: 0 }}><svg aria-hidden="true" viewBox="0 0 24 24"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className={`ring-fg${budget?.readonly ? ' full' : budget?.terse ? ' warn' : ''}`} cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg></span>}
-              onClick={() => { window.location.hash = '#/budget'; }}
             />
           </ListGroup>
+          <BudgetScreen bare />
           </section>
 
           <section className="settings-section" data-name="Connectors" data-active={section === 'Connectors'}>
@@ -164,6 +167,11 @@ export function SettingsScreen() {
             })}
             {!connectors.length && <div className="empty">No connectors configured.</div>}
           </ListGroup>
+          </section>
+
+          <section className="settings-section" data-name="Skills" data-active={section === 'Skills'}>
+          <SectionLabel>Skills</SectionLabel>
+          <SkillsScreen bare />
           </section>
 
           <section className="settings-section" data-name="Appearance" data-active={section === 'Appearance'}>

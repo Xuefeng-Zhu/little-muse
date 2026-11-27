@@ -92,8 +92,13 @@ export function fmtRunway(days: number | null | undefined): string {
 }
 
 export type Toast = { id: number; text: string };
+export type StatusTab = 'activity' | 'approvals' | 'connectors' | 'memory' | 'inbox';
+export type StatusFocus = 'scheduled' | 'timeline' | null;
+export type DiscoverTab = 'feed' | 'ideas';
 type AppState = {
   theme: Theme; drawerOpen: boolean; statusOpen: boolean; avatarPickerOpen: boolean;
+  statusTab: StatusTab; statusFocus: StatusFocus;
+  discoverTab: DiscoverTab; settingsSection: string;
   profile: api.AvatarProfile; chats: api.ChatMeta[]; currentChatId: number | null;
   budget: api.Budget | null; health: api.Health | null;
   status: StatusSlice; streaming: boolean; streamKind: 'thinking' | 'working';
@@ -101,6 +106,9 @@ type AppState = {
   toasts: Toast[]; err: string | null; banner: string | null;
   setTheme: (t: Theme) => void; setDrawerOpen: (open: boolean) => void;
   setStatusOpen: (open: boolean) => void; setAvatarPickerOpen: (open: boolean) => void;
+  setStatusTab: (t: StatusTab) => void; setStatusFocus: (f: StatusFocus) => void;
+  openStatusTab: (t: StatusTab, focus?: StatusFocus) => void;
+  setDiscoverTab: (t: DiscoverTab) => void; setSettingsSection: (s: string) => void;
   setProfile: (p: api.AvatarProfile) => void; setChats: (c: api.ChatMeta[]) => void;
   setCurrentChatId: (id: number | null) => void; setBudget: (b: api.Budget) => void;
   setHealth: (h: api.Health) => void; setStatus: (s: StatusSlice) => void;
@@ -128,6 +136,7 @@ export function applyTheme(t: Theme) {
 
 export const useAppStore = create<AppState>((set, get) => ({
   theme: loadTheme(), drawerOpen: false, statusOpen: false, avatarPickerOpen: false,
+  statusTab: 'activity', statusFocus: null, discoverTab: 'feed', settingsSection: 'Little Muse',
   profile: { kind: 'svg', character: 'boone', color: '#FFF3D6', name: 'Little Muse', photo: null },
   chats: [], currentChatId: null, budget: null, health: null,
   status: { text: 'Idle', statusKind: 'idle', streaming: false, backgroundRunning: false, approvalsWaiting: 0, readonly: false },
@@ -137,6 +146,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   setDrawerOpen: (open) => set({ drawerOpen: open }),
   setStatusOpen: (open) => set({ statusOpen: open }),
   setAvatarPickerOpen: (open) => set({ avatarPickerOpen: open }),
+  setStatusTab: (t) => set({ statusTab: t }),
+  setStatusFocus: (f) => set({ statusFocus: f }),
+  openStatusTab: (t, focus) => set({ statusOpen: true, statusTab: t, statusFocus: focus ?? null }),
+  setDiscoverTab: (t) => set({ discoverTab: t }),
+  setSettingsSection: (s) => set({ settingsSection: s }),
   setProfile: (p) => set({ profile: p }),
   setChats: (c) => set({ chats: c }),
   setCurrentChatId: (id) => set({ currentChatId: id }),

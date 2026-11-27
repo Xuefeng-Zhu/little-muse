@@ -12,7 +12,7 @@ function titleCase(slug: string): string {
 
 const BUILT_IN = new Set(['memory', 'reminders', 'feed', 'budget', 'artifacts']);
 
-export function SkillsScreen() {
+export function SkillsScreen({ bare = false }: { bare?: boolean }) {
   const [skills, setSkills] = React.useState<SkillMeta[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [editor, setEditor] = React.useState('');
@@ -122,9 +122,9 @@ export function SkillsScreen() {
     )
   );
 
-  return (
-    <div className="page-scroll">
-      <PageHeader title="Skills" wide subtitle="Reusable playbooks for common tasks" actionLabel="+" onAction={() => { setEditor('---\nname: my-skill\ndescription: What it does.\ntriggers: [phrase one, phrase two]\n---\n\nPlaybook body…'); setCreateOpen(true); }} />
+  const body = (
+    <>
+      {!bare && <PageHeader title="Skills" wide subtitle="Reusable playbooks for common tasks" actionLabel="+" onAction={() => { setEditor('---\nname: my-skill\ndescription: What it does.\ntriggers: [phrase one, phrase two]\n---\n\nPlaybook body…'); setCreateOpen(true); }} />}
       <div className="two-pane">
         <div className="two-pane-list">{listPane}</div>
         <div className="two-pane-detail">
@@ -143,8 +143,10 @@ export function SkillsScreen() {
         <textarea rows={10} placeholder={"---\nname: my-skill\ndescription: What it does.\ntriggers: [phrase one, phrase two]\n---\n\nPlaybook body…"} value={editor} onChange={(e) => setEditor(e.target.value)} aria-label="Skill editor" />
         {msg && <div className="small">{msg}</div>}
       </Sheet>
-    </div>
+    </>
   );
+  if (bare) return body;
+  return <div className="page-scroll">{body}</div>;
 }
 
 function SkillBody({ skill, editor, msg, editMode, onEdit, onSave, onDelete, onRun, onEditor, onCancel, onClose }: {

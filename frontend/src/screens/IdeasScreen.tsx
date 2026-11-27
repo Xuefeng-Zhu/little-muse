@@ -22,7 +22,7 @@ const TILES = [
 
 type Idea = { id: number; title: string; body: string; kind: string; status: string };
 
-export function IdeasScreen() {
+export function IdeasScreen({ bare = false }: { bare?: boolean }) {
   const [ideas, setIdeas] = React.useState<Idea[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -54,9 +54,9 @@ export function IdeasScreen() {
 
   const addFromTile = (label: string) => { setTitle(label); setCreateOpen(true); };
 
-  return (
-    <div className="page-scroll">
-      <PageHeader title="Ideas" subtitle="Suggestions based on what I know" actionLabel="+" onAction={() => setCreateOpen(true)} />
+  const pane = (
+    <>
+      {!bare && <PageHeader title="Ideas" subtitle="Suggestions based on what I know" actionLabel="+" onAction={() => setCreateOpen(true)} />}
 
       <div className="ideas-wrap">
       <SectionLabel>You can…</SectionLabel>
@@ -136,6 +136,8 @@ export function IdeasScreen() {
           <option value="reminder">Reminder</option><option value="task">Task</option><option value="approval">Approval</option><option value="memory">Memory</option>
         </select>
       </Sheet>
-    </div>
+    </>
   );
+  if (bare) return pane;
+  return <div className="page-scroll">{pane}</div>;
 }

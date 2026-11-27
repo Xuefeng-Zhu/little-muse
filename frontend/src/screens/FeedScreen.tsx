@@ -36,7 +36,7 @@ function friendlySource(source: string): string {
   return source;
 }
 
-export function FeedScreen() {
+export function FeedScreen({ bare = false }: { bare?: boolean }) {
   const [items, setItems] = React.useState<Item[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [gen, setGen] = React.useState(false);
@@ -80,9 +80,9 @@ export function FeedScreen() {
     } catch { window.location.hash = '#/chat'; }
   };
 
-  return (
-    <div className="page-scroll">
-      <PageHeader title="Feed" subtitle={items.length ? `${items.length} items` : 'Today’s digest'} actionLabel="↻" onAction={() => void handleGenerate()} actionBusy={gen} />
+  const body = (
+    <>
+      {!bare && <PageHeader title="Feed" subtitle={items.length ? `${items.length} items` : 'Today’s digest'} actionLabel="↻" onAction={() => void handleGenerate()} actionBusy={gen} />}
 
       <div className="feed-wrap" style={{ maxWidth: 'var(--content-max)', margin: '0 auto', width: '100%' }}>
         <form
@@ -132,6 +132,8 @@ export function FeedScreen() {
           })}
         </div>
       </div>
-    </div>
+    </>
   );
+  if (bare) return body;
+  return <div className="page-scroll">{body}</div>;
 }

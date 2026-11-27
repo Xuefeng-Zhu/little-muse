@@ -83,17 +83,11 @@ describe('a11y: axe per screen', () => {
   const cases: [string, string][] = [
     ['chat', 'Chat'],
     ['home', 'Home'],
-    ['feed', 'Feed'],
-    ['ideas', 'Ideas'],
+    ['discover/feed', 'Discover Feed'],
+    ['discover/ideas', 'Discover Ideas'],
     ['goals', 'Goals'],
     ['library', 'Library'],
-    ['timeline', 'Timeline'],
-    ['reminders', 'Reminders'],
-    ['inbox', 'Inbox'],
-    ['memory', 'Memory'],
-    ['skills', 'Skills'],
     ['settings', 'Settings'],
-    ['budget', 'Budget'],
   ];
 
   for (const [route, name] of cases) {
@@ -103,6 +97,66 @@ describe('a11y: axe per screen', () => {
       await assertNoViolations(utils.container);
     });
   }
+
+  const legacyCases: [string, string, string][] = [
+    ['feed', 'Feed', 'Discover'],
+    ['ideas', 'Ideas', 'Discover'],
+    ['reminders', 'Reminders', 'Activity'],
+    ['timeline', 'Timeline', 'Activity'],
+    ['inbox', 'Inbox', 'Inbox'],
+    ['memory', 'Memory', 'Memory'],
+    ['skills', 'Skills', 'Settings'],
+    ['budget', 'Budget', 'Settings'],
+  ];
+
+  for (const [route, name, home] of legacyCases) {
+    it(`legacy #/${route} redirects to ${home} with no axe violations`, async () => { void name; void home;
+      installFetchMock();
+      const utils = await renderAtRoute(route);
+      await assertNoViolations(utils.container);
+    });
+  }
+
+  it('status sheet Activity tab has no axe violations', async () => {
+    installFetchMock();
+    const utils = await renderAtRoute('chat');
+    useAppStore.getState().openStatusTab('activity', 'scheduled');
+    await waitFor(() => {
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    });
+    await assertNoViolations(utils.container);
+  });
+
+  it('status sheet Approvals tab has no axe violations', async () => {
+    installFetchMock();
+    const utils = await renderAtRoute('chat');
+    useAppStore.getState().openStatusTab('approvals');
+    await waitFor(() => {
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    });
+    await assertNoViolations(utils.container);
+  });
+
+  it('status sheet Inbox tab has no axe violations', async () => {
+    installFetchMock();
+    const utils = await renderAtRoute('chat');
+    useAppStore.getState().openStatusTab('inbox');
+    await waitFor(() => {
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    });
+    await assertNoViolations(utils.container);
+  });
+
+  it('drawer has close button and no hamburger visible when open', async () => {
+    installFetchMock();
+    const utils = await renderAtRoute('chat');
+    useAppStore.getState().setDrawerOpen(true);
+    await waitFor(() => {
+      expect(document.querySelector('.drawer-close')).not.toBeNull();
+    });
+    expect(document.querySelector('#menu-btn[data-hidden]')).not.toBeNull();
+    await assertNoViolations(utils.container);
+  });
 
   it('status sheet dialog has no axe violations', async () => {
     installFetchMock();

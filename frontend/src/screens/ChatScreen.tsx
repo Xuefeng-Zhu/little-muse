@@ -122,7 +122,7 @@ export function ChatScreen() {
     try { rec.start(); } catch { setListening(false); }
   };
 
-  const [showRail, setShowRail] = React.useState(false);
+  const setStatusOpen = useAppStore((s) => s.setStatusOpen);
   const [showScrollBtn, setShowScrollBtn] = React.useState(false);
   const onScroll = React.useCallback(() => {
     const el = scrollRef.current;
@@ -166,7 +166,7 @@ export function ChatScreen() {
         <h1>Chat</h1>
         <span className="chat-head-sub">Ask, remind, plan</span>
         <span className="chat-head-spacer" />
-        <button className="icon-btn icon-btn-sm chat-rail-toggle" aria-expanded={showRail} aria-label="Toggle status rail" title="Toggle status rail" onClick={() => setShowRail((v) => !v)}>
+        <button className="icon-btn icon-btn-sm chat-rail-toggle" aria-haspopup="dialog" aria-label="Open status" title="Open status" onClick={() => setStatusOpen(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg>
         </button>
       </header>
@@ -224,42 +224,9 @@ export function ChatScreen() {
           </div>
         </footer>
       </div>
-      {showRail && <StatusRail />}
       </div>
     </section>
   );
 }
 
-function StatusRail() {
-  const [activity, setActivity] = React.useState<{ id: string; title: string; desc: string }[]>([]);
-  const [scheduled, setScheduled] = React.useState<{ id: string; title: string }[]>([]);
-  const [approvals, setApprovals] = React.useState<{ id: string; title: string }[]>([]);
-  React.useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const tl = await api.getTimeline(20);
-        if (alive) setActivity((tl.events || []).map((e) => ({ id: String(e.ts), title: e.kind, desc: e.summary })));
-      } catch { /* ignore */ }
-      try {
-        const sch = await api.listSchedule();
-        if (alive) setScheduled((sch.items || []).filter((i) => i.status === 'active').map((i) => ({ id: String(i.id), title: i.title })));
-      } catch { /* ignore */ }
-      try {
-        const inbox = await api.getInbox();
-        if (alive) setApprovals((inbox.approvals || []).filter((a) => a.status === 'pending').map((a) => ({ id: String(a.id), title: `#${a.id} ${a.kind}: ${a.title}` })));
-      } catch { /* ignore */ }
-    })();
-    return () => { alive = false; };
-  }, []);
-  return (
-    <aside className="chat-rail" aria-label="Status">
-      <h2>Activity</h2>
-      {activity.length ? activity.map((r) => <div key={r.id} className="small" style={{ padding: '4px 0' }}><strong>{r.title}</strong> — {r.desc}</div>) : <div className="small">Nothing running right now</div>}
-      <h2>Scheduled</h2>
-      {scheduled.length ? scheduled.map((r) => <div key={r.id} className="small" style={{ padding: '4px 0' }}>{r.title}</div>) : <div className="small">No scheduled tasks</div>}
-      <h2>Approvals</h2>
-      {approvals.length ? approvals.map((r) => <div key={r.id} className="small" style={{ padding: '4px 0' }}>{r.title}</div>) : <div className="small">No approvals waiting</div>}
-    </aside>
-  );
-}
+// Status now opens via the agent header (StatusSheet) — see Header onOpenStatus.

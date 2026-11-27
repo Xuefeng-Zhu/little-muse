@@ -3,7 +3,7 @@ import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState } from '../co
 import * as api from '../api';
 import { fmtMoney, fmtRunway } from '../store/store';
 
-export function BudgetScreen() {
+export function BudgetScreen({ bare = false }: { bare?: boolean }) {
   const [budget, setBudget] = React.useState<api.Budget | null>(null);
   const [ledger, setLedger] = React.useState<api.LedgerCall[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -16,17 +16,17 @@ export function BudgetScreen() {
 
   React.useEffect(() => { void load(); }, [load]);
 
-  if (loading && !budget) return <div className="page-scroll"><PageHeader title="Budget details" /><Skeleton lines={4} /></div>;
-  if (!budget) return <div className="page-scroll"><PageHeader title="Budget details" /><ListGroup><div style={{ padding: 4 }}><EmptyState message="Unable to load budget." /></div></ListGroup></div>;
+  if (loading && !budget) { const el = <><PageHeader title="Budget details" /><Skeleton lines={4} /></>; return bare ? el : <div className="page-scroll">{el}</div>; }
+  if (!budget) { const el = <><PageHeader title="Budget details" /><ListGroup><div style={{ padding: 4 }}><EmptyState message="Unable to load budget." /></div></ListGroup></>; return bare ? el : <div className="page-scroll">{el}</div>; }
 
   const cap = budget.hard_stop || 1;
   const pct = Math.min(100, (100 * budget.spent) / cap);
   const features = Object.entries(budget.per_feature || {}).map(([k, v]) => ({ k, v }));
   const maxF = Math.max(1, ...features.map((f) => f.v.spent), budget.spent || 1);
 
-  return (
-    <div className="page-scroll">
-      <PageHeader title="Budget details" subtitle={budget.mode ? `Mode: ${budget.mode}` : undefined} />
+  const body = (
+    <>
+      {!bare && <PageHeader title="Budget details" subtitle={budget.mode ? `Mode: ${budget.mode}` : undefined} />}
 
       <div style={{ maxWidth: 'var(--content-max)', margin: '0 auto', width: '100%' }}>
         <svg className="budget-ring-lg" viewBox="0 0 120 120" role="img" aria-label={`Budget ${pct.toFixed(1)}% used`}>
@@ -83,6 +83,8 @@ export function BudgetScreen() {
           <button className="link-btn" onClick={() => { window.location.hash = '#/settings'; }}>Back to Settings</button>
         </div>
       </div>
-    </div>
+    </>
   );
+  if (bare) return body;
+  return <div className="page-scroll">{body}</div>;
 }
