@@ -56,6 +56,18 @@ Run 5 (an earlier UI direction) was stopped by us after one minute and logged no
 - **Visual QA is still the human's job.** Ember fixed 6 real bugs once it could run Playwright itself (in run 23: one-off reminders could never be created, a missing goal delete, an overlapping desktop sheet, contrast). Given a runnable browser, it iterates well. Without one, it ships plausible-looking UI that is misaligned on real phones.
 - **The `--help` hang happened twice** (runs 11 and 22) until the CLI was fixed. The agent does not learn across runs unless the prompt tells it.
 
+
+## More findings (evening, runs 18-27)
+
+- **Long runs get lost.** Run 18 was killed mid-way by the sandbox and wrote no exit marker. Run 25 hit its 60-minute timeout during the final video render. Both left good work uncommitted. Muse Code should commit WIP at checkpoints, write a resumable session marker, and offer a "resume" command.
+- **No background-job primitive.** The agent ran a 30-minute Remotion render in the foreground of its own session, which burned the session timeout. It needs a way to launch, detach and poll long jobs.
+- **The 200K price cliff hits agent sessions.** Late calls in long runs creep past 200K input, which triples the price of the whole request. Muse Code should auto-compact before 200K, and the CLI should show the share of requests above the tier.
+- **Dollars aren't visible.** The dev.meta.ai Usage page shows tokens and cache hit rate, but not dollars or a price-tier breakdown. That made it hard to tell whether our 369M input tokens cost about $2.8 or up to about $8.4.
+- **Ember narrates actions it can't take.** Without tools, it replies "Checking Mia's profile…" and stops (see QA findings).
+- **Markdown style.** Ember often uses single asterisks for italics, which shows up as raw `*…*` in UIs that render only bold. Products should handle it, or a style hint should be documented.
+- **Strong when it can see and run things.** Given Playwright and screenshots, Ember fixed 43 E2E failures down to 0 in about 40 minutes, and it reviewed its own video stills (it read PNGs) to fix layout. Multimodal self-review is a highlight worth promoting.
+- **Effort control works.** `--reasoning-effort medium` was enough for well-specified UI and integration passes, at noticeably lower output.
+
 ## Summary
 
 Muse Ember plus Muse Code took a full personal-agent app (about 25 modules, 168 tests, 9 screens, 6 connectors) from an empty repo to a live deployment in one afternoon for under $1 of model spend. The model is fast, cheap, and dependable at code. Where it still needs a human is visual taste and spotting what looks wrong on screen. A built-in render-and-review loop would close most of that gap.
