@@ -99,6 +99,23 @@ class ChatRequest(BaseModel):
     image: str | None = None  # data URI; downscaled before the model call
 
 
+class VoiceTokenRequest(BaseModel):
+    participant_name: str = "User"
+
+
+class VoiceTurnRequest(BaseModel):
+    chat_id: int
+    text: str
+
+
+class VoiceCallRequest(BaseModel):
+    chat_id: int
+    started_at: float
+    duration_sec: float = 0.0
+    cost_usd: float = 0.0
+    captions: list = []
+
+
 class AvatarUpdateRequest(BaseModel):
     kind: str | None = None
     character: str | None = None
@@ -232,6 +249,10 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     avatar_store = AvatarStore(settings.db_path, settings.data_dir)
     avatar_store.ensure()
     user_settings = UserSettingsStore(settings.data_dir)
+    from .voice import VoiceStore
+
+    voice_store = VoiceStore(settings.db_path)
+    voice_store.ensure()
     browse = BrowseManager(gateway_map_fn=lambda: gateway.peek(), client=client)
     main_chat = chats.ensure_main()
 
@@ -1207,6 +1228,75 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         timeline.log("approval", f"Proposed Browserbase fetch #{approval['id']}",
                      approval["id"])
         return {"approval": approval, "fetched": False}
+
+    # -- real-time voice mode (Vocal Bridge) --------------------------------
+    @app.post("/api/voice/token")
+    def voice_token(body: VoiceTokenRequest):
+        from . import voice as voice_mod
+
+        try:
+            token = voice_mod.request_voice_token(
+                (body.participant_name or "User").strip() or "User")
+        except voice_mod.VoiceUnavailable as exc:
+            return JSONResponse(
+                {"error": str(exc)}, status_code=503,
+                headers={"Cache-Control": "no-store"})
+        except voice_mod.VoiceUpstreamError as exc:
+            return JSONResponse(
+                {"error": voice_mod.UNAVAILABLE_MESSAGE,
+                 "detail": str(exc)}, status_code=502,
+                headers={"Cache-Control": "no-store"})
+        return JSONResponse(token, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/voice/turn")
+    def voice_turn(body: VoiceTurnRequest):
+        from .voice import format_voice_reply
+
+        text = (body.text or "").strip()
+        if not text:
+            return JSONResponse({"error": "Message is empty."},
+                                status_code=400)
+        if chats.get(body.chat_id) is None:
+            return JSONResponse({"error": "chat not found"}, status_code=404)
+        history = chats.history(body.chat_id)
+        chats.add_message(body.chat_id, "user", text, via="voice")
+        try:
+            with inflight_span("streams"):
+                result = handle_chat(
+                    text, client, store, history=history,
+                    scheduler=scheduler, approvals=approvals,
+                    skills=skills, file_library=file_library,
+                    artifacts=artifacts, goals=goals,
+                    avatar_store=avatar_store, browse=browse,
+                    user_settings=user_settings, voice_mode=True,
+                )
+        except BudgetRefused as exc:
+            readonly = exc.reason == "readonly"
+            return {
+                "text": exc.friendly,
+                "cost_usd": 0.0,
+                "readonly": readonly,
+                "mode": "readonly" if readonly else client.mode(),
+            }
+        spoken = format_voice_reply(result.get("content", ""))
+        chats.add_message(body.chat_id, "assistant", spoken, via="voice")
+        chat_name = (chats.get(body.chat_id) or {}).get("name") or "chat"
+        timeline.log("chat", f"Voice turn in {chat_name}", body.chat_id)
+        return {"text": spoken, "cost_usd": result.get("cost_usd", 0.0)}
+
+    @app.get("/api/voice/calls")
+    def voice_calls_list(chat_id: int):
+        if chats.get(chat_id) is None:
+            return JSONResponse({"error": "chat not found"}, status_code=404)
+        return {"calls": voice_store.list_for_chat(chat_id)}
+
+    @app.post("/api/voice/calls")
+    def voice_call_record(body: VoiceCallRequest):
+        if chats.get(body.chat_id) is None:
+            return JSONResponse({"error": "chat not found"}, status_code=404)
+        return voice_store.record(
+            body.chat_id, body.started_at, body.duration_sec,
+            body.cost_usd, body.captions)
 
     @app.get("/api/vocal/status")
     def vocal_status():

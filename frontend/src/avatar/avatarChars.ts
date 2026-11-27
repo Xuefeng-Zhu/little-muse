@@ -1,4 +1,4 @@
-// Illustrated characters: every built-in renders the same four stacked
+// Illustrated characters: every built-in renders the same five stacked
 // frames from littlemuse/static/avatars/{character}-{frame}-{128,384}.webp.
 // Frames have fixed colors, so there is no color tint.
 export const AVATAR_CHARS = [
@@ -12,7 +12,7 @@ export const AVATAR_CHARS = [
 
 export type AvatarCharId = (typeof AVATAR_CHARS)[number]['id'];
 
-export const AVATAR_FRAMES = ['idle', 'thinking', 'working', 'happy'] as const;
+export const AVATAR_FRAMES = ['idle', 'thinking', 'working', 'happy', 'talk'] as const;
 export type AvatarFrame = (typeof AVATAR_FRAMES)[number];
 
 // Back-compat aliases for the Boone-only name used previously.

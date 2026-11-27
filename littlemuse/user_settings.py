@@ -16,6 +16,8 @@ DEFAULTS = {
     "agentmail_inbox_id": None,
     "agentmail_email": None,
     "agentmail_display_name": None,
+    "voice_max_call_seconds": 600,
+    "voice_auto_end": True,
 }
 
 

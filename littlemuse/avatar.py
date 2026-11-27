@@ -14,7 +14,7 @@ import sqlite3
 from pathlib import Path
 
 CHARACTERS = ("boone", "cactus", "dino", "cat", "bot", "cloud")
-AVATAR_FRAMES = ("idle", "thinking", "working", "happy")
+AVATAR_FRAMES = ("idle", "thinking", "working", "happy", "talk")
 # Deprecated hood/accent colors, kept only so the stored column and any
 # pending `color` argument keep parsing. Illustrated frames have fixed colors.
 COLORS = ("#FFF3D6", "#FFC4D6", "#A8E6CF", "#A8D8EA", "#D5B8E8", "#FFD9B3")

@@ -680,11 +680,16 @@ def _effort_for(message: str, decision: dict | None) -> str:
 
 def _base_messages(store, message: str, history: list | None, *,
                    skills=None, decision: dict | None = None,
-                   image_data_uri: str | None = None, no_tools: bool = False) -> list:
+                   image_data_uri: str | None = None, no_tools: bool = False,
+                   voice_mode: bool = False) -> list:
     messages = [{
         "role": "system",
         "content": LITE_SYSTEM if no_tools else AGENT_SYSTEM,
     }]
+    if voice_mode:
+        from .voice import VOICE_SYSTEM_ADDENDUM
+
+        messages.append({"role": "system", "content": VOICE_SYSTEM_ADDENDUM})
     context = _snippets(store, message)
     picked = (decision or {}).get("skill") if decision else None
     if picked and skills is not None:
@@ -729,11 +734,12 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
              scheduler=None, approvals=None, bucket: str | None = None,
              skills=None, file_library=None, artifacts=None,
              image_data_uri: str | None = None, goals=None, avatar_store=None,
-             browse=None, user_settings=None) -> dict:
+             browse=None, user_settings=None, voice_mode: bool = False) -> dict:
     """Run one chat turn with at most max_steps tool executions."""
     effort = _effort_for(message, decision)
     messages = _base_messages(store, message, history, skills=skills,
-                              decision=decision, image_data_uri=image_data_uri)
+                              decision=decision, image_data_uri=image_data_uri,
+                              voice_mode=voice_mode)
 
     cost = 0.0
     usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
@@ -902,7 +908,8 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
                 history: list | None = None, scheduler=None, approvals=None,
                 bucket: str | None = None, skills=None, file_library=None,
                 artifacts=None, image_data_uri: str | None = None, goals=None,
-                avatar_store=None, browse=None, user_settings=None) -> dict:
+                avatar_store=None, browse=None, user_settings=None,
+                voice_mode: bool = False) -> dict:
     """Full chat path: route, then agent loop or no-tools call.
 
     Any turn that may depend on household facts (memory_query intent, or
@@ -917,7 +924,8 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
 
     decision = decision or route(message, client, skills=skills)
     needs_tools = bool(
-        decision["needs_tools"]
+        voice_mode  # voice turns always get the full tool path
+        or decision["needs_tools"]
         or decision["intent"] in {"remember", "memory_query"}
         or is_household_query(message, store, decision)
     )
@@ -927,7 +935,7 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
             scheduler=scheduler, approvals=approvals, bucket=bucket,
             skills=skills, file_library=file_library, artifacts=artifacts,
             image_data_uri=image_data_uri, goals=goals, avatar_store=avatar_store,
-            browse=browse, user_settings=user_settings,
+            browse=browse, user_settings=user_settings, voice_mode=voice_mode,
         )
         result["intent"] = decision["intent"]
         return result

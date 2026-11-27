@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS messages (
     chat_id INTEGER NOT NULL REFERENCES chats(id),
     role TEXT NOT NULL,
     content TEXT NOT NULL,
-    ts REAL NOT NULL
+    ts REAL NOT NULL,
+    via TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id, id);
 """
@@ -60,6 +61,10 @@ class ChatStore:
             con = sqlite3.connect(str(self.db_path))
             try:
                 con.executescript(SCHEMA)
+                try:
+                    con.execute("ALTER TABLE messages ADD COLUMN via TEXT")
+                except sqlite3.OperationalError:
+                    pass  # column already exists
                 con.commit()
             finally:
                 con.close()
@@ -173,7 +178,8 @@ class ChatStore:
                 con.close()
         return self.get(chat_id)
 
-    def add_message(self, chat_id: int, role: str, content: str) -> dict:
+    def add_message(self, chat_id: int, role: str, content: str,
+                    via: str | None = None) -> dict:
         if role not in ("user", "assistant"):
             raise ValueError(f"bad role {role!r}")
         with self._lock:
@@ -181,14 +187,15 @@ class ChatStore:
             try:
                 now = time.time()
                 cur = con.execute(
-                    "INSERT INTO messages (chat_id, role, content, ts) VALUES (?, ?, ?, ?)",
-                    (chat_id, role, content or "", now),
+                    "INSERT INTO messages (chat_id, role, content, ts, via)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (chat_id, role, content or "", now, via),
                 )
                 con.execute("UPDATE chats SET updated=? WHERE id=?", (now, chat_id))
                 con.commit()
                 return {
                     "id": cur.lastrowid, "chat_id": chat_id, "role": role,
-                    "content": content or "", "ts": now,
+                    "content": content or "", "ts": now, "via": via,
                 }
             finally:
                 con.close()
@@ -198,14 +205,15 @@ class ChatStore:
             con = self._connect()
             try:
                 rows = con.execute(
-                    "SELECT id, chat_id, role, content, ts FROM messages "
+                    "SELECT id, chat_id, role, content, ts, via FROM messages "
                     "WHERE chat_id=? ORDER BY id",
                     (chat_id,),
                 ).fetchall()
             finally:
                 con.close()
         return [
-            {"id": r[0], "chat_id": r[1], "role": r[2], "content": r[3], "ts": r[4]}
+            {"id": r[0], "chat_id": r[1], "role": r[2], "content": r[3],
+             "ts": r[4], "via": r[5]}
             for r in rows
         ]
 
