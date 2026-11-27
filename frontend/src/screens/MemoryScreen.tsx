@@ -3,6 +3,19 @@ import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState, Sheet, Sheet
 import * as api from '../api';
 import { Md } from '../utils/md';
 
+function humanName(path: string): string {
+  if (path === 'USER.md') return 'About the Lins';
+  const m = path.match(/^daily\/(\d{4})-(\d{2})-(\d{2})\.md$/);
+  if (m) {
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (!Number.isNaN(d.getTime())) return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    return `${m[1]}-${m[2]}-${m[3]}`;
+  }
+  const base = path.split('/').pop()?.replace(/\.md$/i, '') || path;
+  const words = base.split(/[-_\s]+/).filter(Boolean);
+  return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || base;
+}
+
 function groupFiles(files: string[]): { key: string; label: string; items: string[] }[] {
   const g: Record<string, string[]> = { USER: [], people: [], places: [], topics: [], daily: [], other: [] };
   for (const f of files) {
@@ -37,10 +50,23 @@ export function MemoryScreen() {
   const [editMode, setEditMode] = React.useState(false);
   const [editText, setEditText] = React.useState('');
   const [writeOpen, setWriteOpen] = React.useState(false);
+  const [previews, setPreviews] = React.useState<Record<string, string>>({});
 
   const load = React.useCallback(async () => {
     setLoading(true);
-    try { const d = await api.listMemoryFiles(); setFiles(d.files || []); } catch { setFiles([]); }
+    try {
+      const d = await api.listMemoryFiles();
+      const list = d.files || [];
+      setFiles(list);
+      // One-line previews, best effort (never blocks the list).
+      void Promise.all(list.map(async (f: string) => {
+        try {
+          const c = await api.getMemoryFile(f);
+          const text = (c.content || '').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))[0] || '';
+          return [f, text] as const;
+        } catch { return [f, ''] as const; }
+      })).then((pairs) => setPreviews(Object.fromEntries(pairs)));
+    } catch { setFiles([]); }
     finally { setLoading(false); }
   }, []);
 
@@ -86,7 +112,7 @@ export function MemoryScreen() {
         <ListGroup>
           {results.map((r, i) => (
             <div key={i} className="list-row" role="button" tabIndex={0} onClick={() => void openFile(r.path)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openFile(r.path); } }} style={{ cursor: 'pointer' }}>
-              <span className="list-main"><span className="list-title">{r.path}</span><span className="list-sub">{r.snippet}</span></span>
+              <span className="list-main"><span className="list-title">{humanName(r.path)}</span><span className="list-sub">{r.snippet}</span></span>
             </div>
           ))}
         </ListGroup>
@@ -99,7 +125,7 @@ export function MemoryScreen() {
           <ListGroup>
             {g.items.map((f) => (
               <div key={f} className={`list-row${f === selected ? ' active' : ''}`} role="button" tabIndex={0} onClick={() => void openFile(f)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openFile(f); } }} style={{ cursor: 'pointer' }}>
-                <span className="list-main"><span className="list-title">{f}</span></span>
+                <span className="list-main"><span className="list-title">{humanName(f)}</span>{previews[f] && <span className="list-sub">{previews[f]}</span>}</span>
                 <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
               </div>
             ))}
@@ -115,7 +141,7 @@ export function MemoryScreen() {
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Memory" actionLabel="+" onAction={() => setWriteOpen(true)} menu={[
+      <PageHeader title="Memory" wide actionLabel="+" onAction={() => setWriteOpen(true)} menu={[
         { label: 'Remember a fact', onClick: () => setWriteOpen(true) },
         { label: 'Write a file', onClick: () => setWriteOpen(true) },
       ]} />

@@ -5,14 +5,15 @@ export function Container({ children }: { children: React.ReactNode }) {
   return <div className="container">{children}</div>;
 }
 
-export function PageHeader({ title, subtitle, actionLabel, onAction, actionBusy, menu, children }: {
+export function PageHeader({ title, subtitle, actionLabel, onAction, actionBusy, menu, children, wide }: {
   title: string; subtitle?: string; actionLabel?: string; onAction?: () => void; actionBusy?: boolean;
   menu?: { label: string; onClick: () => void }[];
   children?: React.ReactNode;
+  wide?: boolean;
 }) {
   const [menuOpen, setMenuOpen] = React.useState(false);
   return (
-    <header className="page-head">
+    <header className={`page-head${wide ? ' page-head-wide' : ''}`}>
       <div className="page-head-text">
         <h1 className="tab-title">{title}</h1>
         {subtitle && <p className="page-subtitle">{subtitle}</p>}

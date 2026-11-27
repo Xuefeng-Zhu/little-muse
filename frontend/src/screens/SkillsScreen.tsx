@@ -5,6 +5,11 @@ import { useAppStore } from '../store/store';
 
 type SkillMeta = { name: string; description: string; triggers: string[] };
 
+function titleCase(slug: string): string {
+  const words = (slug || '').split(/[-_\s]+/).filter(Boolean).join(' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 const BUILT_IN = new Set(['memory', 'reminders', 'feed', 'budget', 'artifacts']);
 
 export function SkillsScreen() {
@@ -84,10 +89,9 @@ export function SkillsScreen() {
         {items.map((s) => (
           <div key={s.name} className="list-row" role="button" tabIndex={0} onClick={() => void open(s)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void open(s); } }} style={{ cursor: 'pointer' }}>
             <span className="list-main">
-              <span className="list-title">{s.name}</span>
+              <span className="list-title">{titleCase(s.name)}</span>
               <span className="list-sub">{s.description}</span>
             </span>
-            {(s.triggers || []).length > 0 && <span className="pill pill-off">{s.triggers[0]}</span>}
             <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
           </div>
         ))}
@@ -108,7 +112,7 @@ export function SkillsScreen() {
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Skills" subtitle="Reusable playbooks for common tasks" actionLabel="+" onAction={() => { setEditor('---\nname: my-skill\ndescription: What it does.\ntriggers: [phrase one, phrase two]\n---\n\nPlaybook body…'); setCreateOpen(true); }} />
+      <PageHeader title="Skills" wide subtitle="Reusable playbooks for common tasks" actionLabel="+" onAction={() => { setEditor('---\nname: my-skill\ndescription: What it does.\ntriggers: [phrase one, phrase two]\n---\n\nPlaybook body…'); setCreateOpen(true); }} />
       <div className="two-pane">
         <div className="two-pane-list">{listPane}</div>
         <div className="two-pane-detail">
@@ -137,8 +141,8 @@ function SkillBody({ skill, editor, msg, editMode, onEdit, onSave, onDelete, onR
 }) {
   return (
     <div>
-      {onClose && <SheetHeader title={skill.name} onClose={onClose} />}
-      <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>{skill.name}</h2>
+      {onClose && <SheetHeader title={titleCase(skill.name)} onClose={onClose} />}
+      <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>{titleCase(skill.name)}</h2>
       <p className="small">{skill.description}</p>
       {(skill.triggers || []).length > 0 && <p className="small">Triggers: {skill.triggers.join(', ')}</p>}
       {editMode ? (

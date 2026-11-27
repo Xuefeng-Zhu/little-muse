@@ -22,7 +22,7 @@ export function TimelineScreen() {
   const [cp, setCp] = React.useState<{ id: number; label: string; ts: number } | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [status, setStatus] = React.useState('');
-  const [busy, setBusy] = React.useState(false);
+  const [, setBusy] = React.useState(false);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const load = React.useCallback(async () => {
@@ -56,7 +56,7 @@ export function TimelineScreen() {
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Timeline" subtitle={status || undefined} actionLabel="+" onAction={() => void checkpoint()} actionBusy={busy} />
+      <PageHeader title="Timeline" subtitle={status || undefined} />
       {loading && !events.length ? <Skeleton lines={4} /> : !events.length ? (
         <ListGroup><div style={{ padding: 4 }}><EmptyState message="No events yet." actionLabel="Snapshot data" onAction={() => void checkpoint()} /></div></ListGroup>
       ) : (

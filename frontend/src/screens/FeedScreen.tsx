@@ -20,6 +20,22 @@ function feedTime(f: Item): string {
   return '';
 }
 
+function feedDomain(body: string): string | null {
+  const t = (body || '').trim();
+  const m = t.match(/^https?:\/\/([^/\s]+)/i);
+  if (m && m[1]) {
+    try { return new URL(t).hostname.replace(/^www\./, ''); } catch { return m[1].replace(/^www\./, ''); }
+  }
+  return null;
+}
+
+function friendlySource(source: string): string {
+  if (source === 'exa') return 'via Exa';
+  if (source === 'web_search') return 'via web search';
+  if (source === 'local') return 'On-device';
+  return source;
+}
+
 export function FeedScreen() {
   const [items, setItems] = React.useState<Item[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -92,11 +108,16 @@ export function FeedScreen() {
           ) : items.map((f, idx) => {
             const key = String(f.id || f.title || idx);
             const when = feedTime(f);
+            const domain = feedDomain(f.body || '');
+            // Raw URLs become a small domain source line; text bodies become a
+            // 2-line snippet. With neither, the title stands alone.
+            const snippet = domain ? '' : (f.body || '').trim();
+            const sourceBits = [domain, f.source ? friendlySource(f.source) : '', when].filter(Boolean);
             return (
               <article key={key} className="feed-item">
-                <div className="feed-item-meta">{f.source}{when ? ` · ${when}` : ''}</div>
                 <div className="feed-item-title">{f.title}</div>
-                <p className="feed-item-body">{f.body}</p>
+                {sourceBits.length > 0 && <div className="feed-source">{sourceBits.join(' · ')}</div>}
+                {snippet && <p className="feed-snippet">{snippet}</p>}
                 <div className="feed-item-actions">
                   <button className="feed-action-btn" aria-pressed={votes[key] === 'up'} aria-label="Mark helpful" title="Helpful" onClick={() => toggle(key, 'up')}>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v12H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1h3Zm0 0 4-7c1.5 0 2.5 1.2 2.3 2.7L12.6 9H19a2 2 0 0 1 2 2.4l-1 7.5A2 2 0 0 1 18 21H7"/></svg>

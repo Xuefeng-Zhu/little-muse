@@ -68,19 +68,19 @@ export function HomeScreen() {
         </div>
         <div className="page-head-actions"><Avatar size="sm" /></div>
       </div>
+      {briefingText && <p className="briefing-line">{briefingText}</p>}
 
-      {(briefingText || todayRows.length > 0) && (
+      {todayRows.length > 0 && (
         <>
           <SectionLabel>Today</SectionLabel>
           <ListGroup>
-            {briefingText && <div style={{ padding: '14px 16px', fontSize: 16, lineHeight: 1.45 }}>{briefingText}</div>}
             {todayRows.map((i) => (
               <ListRow
                 key={i.id}
                 leading={<span className="dot dot-green" aria-hidden="true" />}
                 title={i.title}
                 subtitle={i.kind}
-                trailing={<span>{i.next_run ? new Date(i.next_run * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}</span>}
+                trailing={<span className="today-time">{i.next_run ? new Date(i.next_run * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}</span>}
                 onClick={() => go('reminders')}
               />
             ))}
@@ -136,8 +136,8 @@ export function HomeScreen() {
           title={`${fmtMoney(b.spent)} of ${fmtMoney(cap)}`}
           subtitle={`${Number(b.cache_hit_pct || 0).toFixed(0)}% cached`}
           trailing={
-            <span className="budget-ring" aria-hidden="true" style={{ marginLeft: 0 }}>
-              <svg aria-hidden="true" viewBox="0 0 24 24"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className="ring-fg" cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg>
+            <span className="budget-ring-sm" role="img" aria-label={`Budget ${pct.toFixed(0)}% used`}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className="ring-fg" cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg>
             </span>
           }
           onClick={() => go('budget')}

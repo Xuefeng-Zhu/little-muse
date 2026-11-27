@@ -64,7 +64,7 @@ export function SettingsScreen() {
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Settings" actionLabel="↻" onAction={() => void refresh()} actionBusy={refreshing} />
+      <PageHeader title="Settings" />
       {loading && !budget ? <Skeleton lines={3} /> : (
         <>
           <SectionLabel>Little Muse</SectionLabel>
@@ -99,7 +99,7 @@ export function SettingsScreen() {
             />
           </ListGroup>
 
-          <SectionLabel>Connectors</SectionLabel>
+          <SectionLabel right={<button className="link-btn" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? 'Refreshing…' : 'Refresh connections'}</button>}>Connectors</SectionLabel>
           <ListGroup>
             {connectors.map((c) => {
               const meta = CONN_META[c.name] ?? { label: c.name, sub: '', mono: '?' };

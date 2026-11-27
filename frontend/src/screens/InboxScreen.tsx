@@ -21,17 +21,29 @@ function initialOf(addr?: string): string {
   return name.charAt(0).toUpperCase();
 }
 
+function friendlySender(from?: string): string {
+  if (!from) return 'Someone';
+  const raw = from.trim();
+  // "Display Name <addr@example.com>" — use the display name.
+  const angle = raw.match(/^(.+?)\s*<\S+@[^>]+>$/);
+  const angleName = angle?.[1];
+  if (angleName) return angleName.replace(/^["']|["']$/g, '').trim();
+  // "Name <...>" variants and quoted addresses
+  const local = (raw.split('@')[0] ?? raw).replace(/^["']|["']$/g, '').trim() || raw;
+  const words = local.replace(/[_+.]+/g, '-').split(/[-_.]+/).filter(Boolean);
+  if (words.length && words.every((w) => /^\d+$/.test(w))) return raw;
+  return words
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ') || raw;
+}
+
 export function InboxScreen() {
   const [emails, setEmails] = React.useState<Email[]>([]);
   const [approvals, setApprovals] = React.useState<Approval[]>([]);
   const [outbox, setOutbox] = React.useState<Outbox[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [kind, setKind] = React.useState('email_draft');
-  const [title, setTitle] = React.useState('');
-  const [payloadRaw, setPayloadRaw] = React.useState('');
   const [detailEmail, setDetailEmail] = React.useState<Email | null>(null);
   const [detailApproval, setDetailApproval] = React.useState<Approval | null>(null);
-  const [proposeOpen, setProposeOpen] = React.useState(false);
   const pushToast = useAppStore((s) => s.pushToast);
   const triggerHappy = useAppStore((s) => s.triggerHappy);
   const refreshAll = useAppStore((s) => s.refreshAll);
@@ -62,14 +74,6 @@ export function InboxScreen() {
     pushToast(r.error ? 'Failed' : 'Reminder set');
   };
 
-  const propose = async () => {
-    let payload: Record<string, unknown> = {};
-    const raw = payloadRaw.trim();
-    if (raw) { try { payload = JSON.parse(raw); } catch { alert('Invalid JSON payload'); return; } }
-    const r = await api.proposeApproval(kind, title.trim(), payload) as { error?: string };
-    if (r.error) { alert(r.error); return; }
-    setTitle(''); setPayloadRaw(''); setProposeOpen(false); await load();
-  };
 
   const pending = approvals.filter((a) => a.status === 'pending');
 
@@ -101,16 +105,18 @@ export function InboxScreen() {
           <ListGroup>
             {emails.map((e, idx) => (
               <div key={idx} className="list-row" role="button" tabIndex={0} onClick={() => setDetailEmail(e)} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setDetailEmail(e); } }} style={{ cursor: 'pointer', minHeight: 64 }}>
-                <span className="list-leading" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 20, background: 'var(--surface2)', fontWeight: 700, fontSize: 16 }}>{initialOf(e.from_addr)}</span>
+                <span className="list-leading" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 20, background: 'var(--surface2)', fontWeight: 700, fontSize: 16 }}>{initialOf(friendlySender(e.from_addr))}</span>
                 <span className="list-main">
-                  <span className="list-title" style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
-                    <span>{e.from_addr || 'Someone'}</span>
-                    <span style={{ fontWeight: 400, color: 'var(--secondary)', fontSize: 13, marginLeft: 'auto' }}>{timeShort(e.ts)}</span>
+                  <span className="inbox-top">
+                    <span className="inbox-sender" title={e.from_addr || ''}>{friendlySender(e.from_addr)}</span>
                   </span>
-                  <span style={{ fontWeight: 600, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.subject || '(no subject)'}</span>
-                  <span className="list-sub">{e.body || ''}</span>
+                  <span className="inbox-subject">{e.subject || '(no subject)'}</span>
+                  <span className="inbox-preview">{(e.body || '').replace(/\s+/g, ' ').trim()}</span>
                 </span>
-                <span className="status-dot" style={{ background: 'var(--blue)' }} aria-label="Unread" />
+                <span className="inbox-right">
+                  <span className="inbox-time">{timeShort(e.ts)}</span>
+                  <span className="inbox-dot" aria-label="Unread" />
+                </span>
               </div>
             ))}
           </ListGroup>
@@ -142,7 +148,7 @@ export function InboxScreen() {
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Inbox" subtitle={loading && !emails.length ? undefined : `${emails.length} message${emails.length === 1 ? '' : 's'}${pending.length ? ` · ${pending.length} waiting` : ''}`} actionLabel="+" onAction={() => setProposeOpen(true)} />
+      <PageHeader title="Inbox" wide subtitle={loading && !emails.length ? undefined : `${emails.length} message${emails.length === 1 ? '' : 's'}${pending.length ? ` · ${pending.length} waiting` : ''}`} />
       <div className="two-pane">
         <div className="two-pane-list">{listPane}</div>
         <div className="two-pane-detail">{detailPane}</div>
@@ -155,17 +161,6 @@ export function InboxScreen() {
         {detailApproval && <ApprovalBody approval={detailApproval} onChange={load} onRefresh={refreshAll} onHappy={triggerHappy} onClose={() => setDetailApproval(null)} />}
       </Sheet>
 
-      <Sheet open={proposeOpen} onClose={() => setProposeOpen(false)} label="Propose an action">
-        <SheetHeader title="Propose an action" onClose={() => setProposeOpen(false)} onSave={() => void propose()} />
-        <label className="form-label" htmlFor="ap-kind">Kind</label>
-        <select id="ap-kind" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Approval kind">
-          <option value="email_draft">Email draft</option><option value="reminder">Reminder</option><option value="task">Task</option><option value="memory_write">Memory change</option><option value="memory_remember">Remember a fact</option>
-        </select>
-        <label className="form-label" htmlFor="ap-title">Title</label>
-        <input id="ap-title" type="text" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Approval title" />
-        <label className="form-label" htmlFor="ap-payload">Payload (JSON)</label>
-        <textarea id="ap-payload" rows={4} placeholder='{"to":"…","subject":"…","body":"…"} for email_draft' value={payloadRaw} onChange={(e) => setPayloadRaw(e.target.value)} aria-label="Approval payload" />
-      </Sheet>
     </div>
   );
 }

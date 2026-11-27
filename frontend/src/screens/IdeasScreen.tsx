@@ -77,17 +77,32 @@ export function IdeasScreen() {
       ) : (
         <ListGroup>
           {open.map((i) => (
-            <div key={i.id} className="list-row">
+            <div
+              key={i.id}
+              className="list-row"
+              onTouchStart={(e) => {
+                const x = e.touches[0]?.clientX ?? 0;
+                const timer = window.setTimeout(() => setMenuFor(i), 500);
+                (e.currentTarget as HTMLElement & { _lp?: number; _x?: number })._lp = timer;
+                (e.currentTarget as HTMLElement & { _x?: number })._x = x;
+              }}
+              onTouchEnd={(e) => {
+                const el = e.currentTarget as HTMLElement & { _lp?: number; _x?: number };
+                if (el._lp) window.clearTimeout(el._lp);
+                const start = el._x ?? 0;
+                const end = e.changedTouches[0]?.clientX ?? start;
+                if (end - start < -80) void dismiss(i.id);
+              }}
+              onTouchMove={(e) => { const el = e.currentTarget as HTMLElement & { _lp?: number }; if (el._lp) window.clearTimeout(el._lp); }}
+            >
               <span className="list-main">
-                <span className="list-title">{i.title}</span>
+                <span className="idea-title-full">{i.title}</span>
                 {i.body && <span className="list-sub">{i.body}</span>}
+                {i.kind && <span className="idea-tag">{i.kind.charAt(0).toUpperCase() + i.kind.slice(1)}</span>}
               </span>
-              {i.kind && <span className="idea-kind">{i.kind}</span>}
-              <button className="feed-action-btn" aria-label={`Add ${i.title}`} title="Add" onClick={() => void accept(i.id)} style={{ background: 'var(--ink)', color: 'var(--bg)' }}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-              </button>
+              <button className="go idea-add" aria-label={`Add ${i.title}`} onClick={() => void accept(i.id)}>Add</button>
               <span className="menu-wrap">
-                <button className="feed-action-btn" aria-label={`Options for ${i.title}`} title={`Options for ${i.title}`} aria-haspopup="menu" onClick={() => setMenuFor(menuFor?.id === i.id ? null : i)}>…</button>
+                <button className="idea-more" aria-label={`Options for ${i.title}`} title="Dismiss" aria-haspopup="menu" onClick={() => setMenuFor(menuFor?.id === i.id ? null : i)}>…</button>
                 {menuFor?.id === i.id && (
                   <span className="menu-pop" role="menu">
                     <button className="menu-pop-item" role="menuitem" onClick={() => { void dismiss(i.id); setMenuFor(null); }}>Dismiss</button>

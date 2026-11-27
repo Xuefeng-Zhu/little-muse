@@ -13,6 +13,20 @@ function timeShort(ts: number): string {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
+function fmtNextRun(ts: number): string {
+  if (!ts) return '';
+  const d = new Date(ts * 1000);
+  const now = new Date();
+  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  const dayMs = 24 * 3600 * 1000;
+  const diffDays = Math.round((startOf(d).getTime() - startOf(now).getTime()) / dayMs);
+  const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (diffDays <= 0) return `Today ${t}`;
+  if (diffDays === 1) return `Tomorrow ${t}`;
+  if (diffDays < 7) return `${d.toLocaleDateString([], { weekday: 'short' })} ${t}`;
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${t}`;
+}
+
 export function RemindersScreen() {
   const [items, setItems] = React.useState<Item[]>([]);
   const [deliveries, setDeliveries] = React.useState<Delivery[]>([]);
@@ -28,6 +42,7 @@ export function RemindersScreen() {
   const [time, setTime] = React.useState('');
   const [weekday, setWeekday] = React.useState('');
   const [cron, setCron] = React.useState('');
+  const [deliveriesCollapsed, setDeliveriesCollapsed] = React.useState(true);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -70,10 +85,15 @@ export function RemindersScreen() {
   };
 
   const now = Date.now() / 1000;
-  const todayItems = items.filter((i) => i.status === 'active' && i.next_run && (i.next_run - now) < 24 * 3600 && (i.next_run - now) >= 0);
-  const upcoming = items.filter((i) => i.status === 'active' && ((i.next_run - now) >= 24 * 3600 || !i.next_run));
-  const recurring = items.filter((i) => i.status === 'active' && ['daily', 'weekly', 'cron'].includes(i.schedule_kind));
+  // Each item lives in exactly one section: automations first, then recurring
+  // (daily/weekly/cron), then one-off reminders by due date (Today/Upcoming).
   const automations = items.filter((i) => i.status === 'active' && i.kind === 'automation');
+  const autoIds = new Set(automations.map((i) => i.id));
+  const recurring = items.filter((i) => i.status === 'active' && !autoIds.has(i.id) && ['daily', 'weekly', 'cron'].includes(i.schedule_kind));
+  const recIds = new Set(recurring.map((i) => i.id));
+  const once = items.filter((i) => i.status === 'active' && !autoIds.has(i.id) && !recIds.has(i.id));
+  const todayItems = once.filter((i) => i.next_run && (i.next_run - now) < 24 * 3600 && (i.next_run - now) >= 0);
+  const upcoming = once.filter((i) => ((i.next_run - now) >= 24 * 3600 || !i.next_run));
   const inactive = items.filter((i) => i.status !== 'active');
 
   const renderRows = (list: Item[]) => list.length ? (
@@ -83,8 +103,8 @@ export function RemindersScreen() {
           <ListRow
             key={i.id}
             title={i.title}
-            subtitle={`${i.kind} · ${i.schedule_kind}`}
-            trailing={<span>{timeShort(i.next_run)} <span className={`pill${i.status !== 'active' ? ' pill-off' : ''}`}>{i.status}</span></span>}
+            subtitle={fmtNextRun(i.next_run) || `${i.kind} · ${i.schedule_kind}`}
+            trailing={<span className={`pill${i.status !== 'active' ? ' pill-off' : ''}`}>{i.status}</span>}
             onClick={() => setDetail(i)}
           />
         ))}
@@ -103,7 +123,11 @@ export function RemindersScreen() {
           {recurring.length > 0 && (<><SectionLabel>Recurring</SectionLabel>{renderRows(recurring)}</>)}
           {automations.length > 0 && (<><SectionLabel>Automations</SectionLabel>{renderRows(automations)}</>)}
           {inactive.length > 0 && (<><SectionLabel>Done</SectionLabel>{renderRows(inactive)}</>)}
-          <SectionLabel>Recent deliveries</SectionLabel>
+          <button className="dash-toggle" aria-expanded={!deliveriesCollapsed} onClick={() => setDeliveriesCollapsed((c) => !c)}>
+            <span>Recent deliveries{deliveries.length ? ` · ${deliveries.length}` : ''}</span>
+            <span aria-hidden="true">{deliveriesCollapsed ? 'Show' : 'Hide'}</span>
+          </button>
+          {!deliveriesCollapsed && (
           <ListGroup>
             <div id="rem-deliveries">
               {deliveries.length ? deliveries.map((x, idx) => (
@@ -117,6 +141,7 @@ export function RemindersScreen() {
               )) : <div className="small" style={{ padding: 12 }}>No deliveries yet.</div>}
             </div>
           </ListGroup>
+          )}
         </>
       )}
     </>
@@ -124,7 +149,7 @@ export function RemindersScreen() {
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Reminders" subtitle={items.length ? `${items.filter((i) => i.status === 'active').length} active` : undefined} actionLabel="+" onAction={() => setCreateOpen(true)} />
+      <PageHeader title="Reminders" wide subtitle={items.length ? `${items.filter((i) => i.status === 'active').length} active` : undefined} actionLabel="+" onAction={() => setCreateOpen(true)} />
       <div className="two-pane">
         <div className="two-pane-list">{listPane}</div>
         <div className="two-pane-detail">

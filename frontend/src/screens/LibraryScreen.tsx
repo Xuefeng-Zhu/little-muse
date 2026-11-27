@@ -1,7 +1,13 @@
 import React from 'react';
-import { PageHeader, SegmentedControl, Skeleton, ListGroup, EmptyState, Sheet, SheetHeader } from '../components/ui';
+import { PageHeader, SegmentedControl, Skeleton, ListGroup, Sheet, SheetHeader } from '../components/ui';
 import * as api from '../api';
 import { useAppStore } from '../store/store';
+
+const EXAMPLES: { title: string; kind: string; prompt: string }[] = [
+  { title: 'Weekly meal plan', kind: 'pdf', prompt: 'A peanut-free 7-day family dinner plan for Alex, Jordan and toddler Mia, with a Sunday shopping list by market aisle.' },
+  { title: 'Packing list', kind: 'docx', prompt: 'A family weekend packing checklist for two adults and a toddler, grouped by person, with peanut-free snack reminders.' },
+  { title: 'Budget sheet', kind: 'xlsx', prompt: 'A monthly household budget sheet with categories for daycare, groceries, bills and savings, plus a running total.' },
+];
 
 type Artifact = { id: number; title: string; kind: string; public: boolean; created_at: number };
 type FileItem = { name: string; chunks: number; size: number };
@@ -82,7 +88,16 @@ export function LibraryScreen() {
       {loading && !arts.length && !files.length ? <Skeleton lines={3} /> : (
         tab === 'artifacts' ? (
           !arts.length ? (
-            <ListGroup><div style={{ padding: 4 }}><EmptyState message="Nothing here yet." actionLabel="New artifact" onAction={() => setCreateOpen(true)} /></div></ListGroup>
+            <ListGroup><div style={{ padding: 4 }}>
+              <div className="lib-empty-small">No artifacts yet. Try one:</div>
+              <div className="lib-examples" aria-label="Example artifacts">
+                {EXAMPLES.map((ex) => (
+                  <button key={ex.title} type="button" className="lib-example-btn" onClick={() => {
+                    setFormTitle(ex.title); setFormKind(ex.kind); setFormPrompt(ex.prompt); setCreateOpen(true);
+                  }}>{ex.title}</button>
+                ))}
+              </div>
+            </div></ListGroup>
           ) : (
             <ListGroup>
               {arts.map((a) => {
@@ -102,7 +117,7 @@ export function LibraryScreen() {
           )
         ) : (
           !mediaItems.length ? (
-            <ListGroup><div style={{ padding: 4 }}><EmptyState message="No files yet." /></div></ListGroup>
+            <ListGroup><div style={{ padding: 4 }}><div className="lib-empty-small">No files yet. Upload one above.</div></div></ListGroup>
           ) : (
             <ListGroup>
               {mediaItems.map((f) => (
@@ -123,7 +138,7 @@ export function LibraryScreen() {
 
   return (
     <div className="page-scroll">
-      <PageHeader title="Library" actionLabel={tab === 'artifacts' ? '+' : undefined} onAction={tab === 'artifacts' ? () => setCreateOpen(true) : undefined} />
+      <PageHeader title="Library" wide actionLabel={tab === 'artifacts' ? '+' : undefined} onAction={tab === 'artifacts' ? () => setCreateOpen(true) : undefined} />
       <div style={{ maxWidth: 'var(--content-max)', margin: '0 auto', width: '100%' }}>
         <SegmentedControl label="Library sections" value={tab} onChange={(v) => setTab(v as 'artifacts' | 'media')} options={[
           { value: 'artifacts', label: 'Artifacts' }, { value: 'media', label: 'Media' },
