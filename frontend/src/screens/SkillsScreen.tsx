@@ -172,7 +172,7 @@ function SkillBody({ skill, editor, msg, editMode, onEdit, onSave, onDelete, onR
           <div className="actions" style={{ marginTop: 12 }}>
             <button className="go go-sm" onClick={onRun}>Run in chat</button>
             <button className="secondary" onClick={onEdit}>Edit</button>
-            <button className="secondary" onClick={onDelete}>Delete</button>
+            <button className="secondary danger" onClick={onDelete}>Delete</button>
           </div>
           {msg && <div className="small" style={{ marginTop: 8 }}>{msg}</div>}
         </>
