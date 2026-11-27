@@ -87,6 +87,19 @@ export function fmtMoney(n: number): string {
   if (v >= 1) return '$' + (Number.isInteger(v) ? String(v) : v.toFixed(2));
   return '$' + v.toFixed(4);
 }
+// Pure: chat history paging — prepend older rows and keep scroll position stable.
+export function prependMessages<T>(existing: T[], older: T[], getId: (m: T) => number | undefined): T[] {
+  const seen = new Set(existing.map((m) => getId(m)).filter((v) => v != null));
+  return [...older.filter((m) => { const id = getId(m); return id == null || !seen.has(id); }), ...existing];
+}
+export function restoredScrollTop(prevHeight: number, prevTop: number, nextHeight: number): number {
+  return Math.max(0, nextHeight - prevHeight + prevTop);
+}
+export function oldestServerId(messages: { id?: number }[]): number | null {
+  const ids = messages.map((m) => m.id).filter((v): v is number => typeof v === 'number');
+  if (!ids.length) return null;
+  return Math.min(...ids);
+}
 export function fmtRunway(days: number | null | undefined): string {
   if (days == null || Number.isNaN(days)) return '—';
   if (days > 365) return '>1 year';

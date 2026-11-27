@@ -1,5 +1,5 @@
 import React from 'react';
-import { useAppStore, StreamAccumulator } from '../store/store';
+import { useAppStore, StreamAccumulator, prependMessages, restoredScrollTop, oldestServerId } from '../store/store';
 import * as api from '../api';
 import { Md, timeOf } from '../utils/md';
 import { Avatar } from '../avatar/Avatar';
@@ -25,6 +25,12 @@ export function ChatScreen() {
   const refreshAll = useAppStore((s) => s.refreshAll);
   const pushToast = useAppStore((s) => s.pushToast);
   const [messages, setMessages] = React.useState<Msg[]>([]);
+  const [loadingEarlier, setLoadingEarlier] = React.useState(false);
+  const prevScrollTopRef = React.useRef(0);
+  const hasMoreRef = React.useRef(false);
+  const loadingEarlierRef = React.useRef(false);
+  const suppressScrollRef = React.useRef(false);
+  const pendingRestoreRef = React.useRef<{ height: number; top: number } | null>(null);
   const [workers, setWorkers] = React.useState<Worker[]>([]);
   const [thinking, setThinking] = React.useState('');
   const [showThinking, setShowThinking] = React.useState(false);
@@ -66,9 +72,36 @@ export function ChatScreen() {
     setLoading(true);
     try {
       const d = await api.getChat(id);
-      setMessages((d.messages || []).map((m, i) => ({ id: `h${i}`, who: m.role === 'user' ? 'user' : 'bot', text: m.content, receipt: null, ts: m.ts })));
+      serverIdsRef.current = (d.messages || []).map((m) => m.id);
+      setMessages((d.messages || []).map((m, i) => ({ id: m.id != null ? `s${m.id}` : `h${i}`, who: m.role === 'user' ? 'user' : 'bot', text: m.content, receipt: null, ts: m.ts })));
+      const hm = !!d.has_more;
+      hasMoreRef.current = hm;
       setSummary(d.chat?.summary ?? null);
     } finally { setLoading(false); }
+  }, []);
+
+  const serverIdsRef = React.useRef<(number | undefined)[]>([]);
+  const loadOlder = React.useCallback(async () => {
+    const id = useAppStore.getState().currentChatId;
+    if (id == null || !hasMoreRef.current || loadingEarlierRef.current) return;
+    const before = oldestServerId(serverIdsRef.current.map((s) => ({ id: s })));
+    if (before == null) return;
+    const el = scrollRef.current;
+    const prevHeight = el?.scrollHeight ?? 0;
+    const prevTop = el?.scrollTop ?? 0;
+    loadingEarlierRef.current = true; setLoadingEarlier(true);
+    try {
+      const d = await api.getEarlierMessages(id, before, 30);
+      const older = d.messages || [];
+      if (!older.length) { hasMoreRef.current = false; return; }
+      pendingRestoreRef.current = { height: prevHeight, top: prevTop };
+      suppressScrollRef.current = true;
+      serverIdsRef.current = [...older.map((m) => m.id), ...serverIdsRef.current];
+      setMessages((prev) => prependMessages(prev, older.map((m, i) => ({ id: m.id != null ? `s${m.id}` : `o${i}`, who: m.role === 'user' ? 'user' as const : 'bot' as const, text: m.content, receipt: null, ts: m.ts })), (m) => { const n = Number(String(m.id).slice(1)); return String(m.id).startsWith('s') && !Number.isNaN(n) ? n : undefined; }));
+      const hm = !!d.has_more;
+      hasMoreRef.current = hm;
+    } catch { /* keep cursor; user can retry by scrolling again */ }
+    finally { loadingEarlierRef.current = false; setLoadingEarlier(false); }
   }, []);
 
   const loadApprovals = React.useCallback(async () => {
@@ -105,7 +138,17 @@ export function ChatScreen() {
     if (id != null) void loadVoiceCalls(id);
   };
 
-  React.useEffect(() => { scroll(); }, [messages, streamBubble, thinking, workers, scroll]);
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (pendingRestoreRef.current && el) {
+      const r = pendingRestoreRef.current; pendingRestoreRef.current = null;
+      el.scrollTop = restoredScrollTop(r.height, r.top, el.scrollHeight);
+      suppressScrollRef.current = false;
+      return;
+    }
+    if (suppressScrollRef.current) { suppressScrollRef.current = false; return; }
+    scroll();
+  }, [messages, streamBubble, thinking, workers, scroll]);
 
   const send = async (preset?: string) => {
     const message = (preset ?? input).trim();
@@ -270,7 +313,10 @@ export function ChatScreen() {
     const el = scrollRef.current;
     if (!el) return;
     setShowScrollBtn(el.scrollHeight - el.scrollTop - el.clientHeight > 200);
-  }, []);
+    const prev = prevScrollTopRef.current;
+    prevScrollTopRef.current = el.scrollTop;
+    if (prev > 40 && el.scrollTop < 40 && hasMoreRef.current && !loadingEarlierRef.current) void loadOlder();
+  }, [loadOlder]);
   React.useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -319,6 +365,7 @@ export function ChatScreen() {
           <div className="chat-log" role="log" aria-label="Chat messages" aria-live="polite" aria-relevant="additions">
             {loading && <div className="small"><span className="spinner" /> Loading…</div>}
             {summary && <div className="small">Earlier turns summarized: {summary}</div>}
+            {loadingEarlier && <div className="small" data-testid="loading-earlier">Loading earlier messages…</div>}
             {items}
             {voiceCalls.map((call) => <VoiceCallCard key={call.id} call={call} />)}
             {workers.map((w, i) => <div key={i} className="worker-chip">Worker {w.index}: {w.status}{w.task ? ` — ${w.task}` : ''}</div>)}

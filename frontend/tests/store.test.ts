@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deriveAvatarState, applyStatusUpdate, StreamAccumulator } from '../src/store/store';
+import { deriveAvatarState, applyStatusUpdate, StreamAccumulator, prependMessages, restoredScrollTop, oldestServerId } from '../src/store/store';
 import type { AgentStatus, Budget } from '../src/api';
 
 describe('deriveAvatarState', () => {
@@ -95,5 +95,20 @@ describe('StreamAccumulator interim-text handling', () => {
     acc.handle({ type: 'done', result: { content: 'I checked it.', cost_usd: 0.0001, usage: {}, cache_hit_pct: 72, mode: 'full', readonly: false, intent: 'browse', steps: 1, tools_used: ['browse_web'] } });
     snap = acc.snapshot();
     expect(snap.browseJobId).toBe('job-42');
+  });
+});
+
+describe('chat history paging helpers', () => {
+  it('prepends older messages without duplicates', () => {
+    const cur = [{ id: 3 }, { id: 4 }];
+    const older = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    expect(prependMessages(cur, older, (m) => m.id).map((m) => m.id)).toEqual([1, 2, 3, 4]);
+  });
+  it('restores scroll position after prepending', () => {
+    expect(restoredScrollTop(1000, 20, 1300)).toBe(320);
+  });
+  it('finds oldest server id or null', () => {
+    expect(oldestServerId([{ id: 5 }, { id: 9 }, {}])).toBe(5);
+    expect(oldestServerId([{}])).toBeNull();
   });
 });

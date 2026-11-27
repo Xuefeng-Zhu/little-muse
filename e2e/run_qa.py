@@ -368,6 +368,46 @@ def check_chat_send_stream_status_avatar(page, base, vp):
         R.record_error(vp, "chat.send.stream.status.avatar", e, page)
 
 
+def check_chat_history_paging(page, base, vp):
+    """Mock-only: long chat paginates — latest 30 load, older fetch on top-scroll."""
+    try:
+        name = f"QA history {int(time.time())}"
+        st, chat = api_post(page, base, "/api/chats", {"name": name})
+        assert st == 200 and chat.get("id"), f"create chat failed: {st} {chat}"
+        cid = chat["id"]
+        for i in range(40):
+            st, _ = api_post(page, base, f"/api/chats/{cid}/messages", {"message": f"hist turn {i}"})
+            assert st == 200, f"seed turn {i} failed: {st}"
+        st, detail = api(page, base, f"/api/chats/{cid}")
+        assert st == 200 and len(detail["messages"]) == 30 and detail["has_more"] is True, \
+            f"detail should paginate to 30 with has_more: {len(detail.get('messages', []))} has_more={detail.get('has_more')}"
+        first = detail["messages"][0]["id"]
+        st, older = api(page, base, f"/api/chats/{cid}/messages?before={first}&limit=30")
+        assert st == 200 and older["messages"] and older["has_more"] is True, "older page fetch failed"
+        for m in older["messages"]:
+            assert m["id"] < first, "older page must contain only earlier ids"
+        # UI: open the chat, scroll to top, older messages prepend without jump.
+        goto_hash(page, base, "#/chat")
+        page.reload()
+        page.wait_for_timeout(1200)
+        if vp == "mobile":
+            page.get_by_role("button", name="Open menu").click(timeout=ACTION_TIMEOUT)
+            page.get_by_test_id("sidebar").wait_for(timeout=ACTION_TIMEOUT)
+        page.get_by_test_id("sidebar").get_by_role("button", name=f"Open chat {name}").click(timeout=ACTION_TIMEOUT)
+        page.wait_for_timeout(1200)
+        before_count = page.locator(".chat-log .msg").count()
+        assert before_count <= 30, f"initial load should show at most 30 bubbles, saw {before_count}"
+        page.locator(".chat-scroll").evaluate("el => { el.scrollTop = 0; }")
+        page.wait_for_timeout(1500)
+        after_count = page.locator(".chat-log .msg").count()
+        assert after_count > before_count, f"scroll-to-top should load older bubbles: {before_count}->{after_count}"
+        R.record(vp, "chat.history.paging", True,
+                 f"detail=30 has_more, older page ok, bubbles {before_count}->{after_count} on top-scroll",
+                 R.shot(page, f"chat-history-{vp}"))
+    except Exception as e:
+        R.record_error(vp, "chat.history.paging", e, page)
+
+
 def check_chat_time_separators(page, base, vp):
     try:
         goto_hash(page, base, "#/chat")
@@ -1359,7 +1399,7 @@ def check_live_chat(page, base, vp, n: int):
 CHECKS = [
     check_navigation_routes, check_navigation_sidebar_drawer, check_navigation_deep_links,
     check_navigation_back_forward, check_chat_welcome, check_chat_send_stream_status_avatar,
-    check_chat_time_separators, check_chat_new_rename_archive, check_chat_cmdk,
+    check_chat_time_separators, check_chat_history_paging, check_chat_new_rename_archive, check_chat_cmdk,
     check_chat_slash_and_attach, check_status_sheet, check_home, check_home_links,
     check_reminders, check_goals, check_ideas, check_feed, check_library, check_inbox,
     check_memory, check_skills, check_timeline, check_settings_avatar, check_settings_appearance,

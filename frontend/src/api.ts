@@ -11,7 +11,7 @@ export type Health = { ok: boolean; model: string; provider: string; provider_di
 export type AgentStatus = { status: 'running' | 'approvals' | 'idle'; text: string; streaming: boolean; background_running: boolean; approvals_waiting: number };
 export type AvatarProfile = { kind: 'svg' | 'photo'; character: string; color: string; name: string; photo: string | null };
 export type ChatMeta = { id: number; name: string; is_main: boolean; archived: boolean; summary?: string | null };
-export type ChatMessage = { role: string; content: string; ts: number };
+export type ChatMessage = { id?: number; role: string; content: string; ts: number };
 export type ChatResult = { content: string; cost_usd: number; usage: Record<string, number>; cache_hit_pct: number; mode: string; readonly: boolean; intent: string; steps: number; tools_used: string[] };
 export type TimelineEvent = { ts: number; kind: string; summary: string };
 export type ScheduleItem = { id: number; kind: string; title: string; status: string; schedule_kind: string; next_run: number };
@@ -60,7 +60,8 @@ export const getDictationStatus = () => api<{ whisper_available: boolean }>('/ap
 // -- chats --
 export const listChats = () => api<{ chats: ChatMeta[] }>('/api/chats');
 export const createChat = (name: string) => post<ChatMeta>('/api/chats', { name });
-export const getChat = (id: number) => api<{ chat: ChatMeta; messages: ChatMessage[] }>(`/api/chats/${id}`);
+export const getChat = (id: number) => api<{ chat: ChatMeta; messages: ChatMessage[]; has_more?: boolean }>(`/api/chats/${id}`);
+export const getEarlierMessages = (id: number, before: number, limit = 30) => api<{ messages: ChatMessage[]; has_more?: boolean }>(`/api/chats/${id}/messages?before=${before}&limit=${limit}`);
 export const renameChat = (id: number, name: string) => post<ChatMeta>(`/api/chats/${id}/rename`, { name });
 export const archiveChat = (id: number) => post<ChatMeta>(`/api/chats/${id}/archive`);
 export const unarchiveChat = (id: number) => post<ChatMeta>(`/api/chats/${id}/unarchive`);
