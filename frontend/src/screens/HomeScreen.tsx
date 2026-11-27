@@ -91,7 +91,6 @@ export function HomeScreen() {
           <h1 className="tab-title">{greeting()}</h1>
           <p className="page-subtitle">{dateStr}</p>
         </div>
-        <div className="page-head-actions"><Avatar size="sm" /></div>
       </div>
       {briefingText && <p className="briefing-line" data-testid="home-briefing">{briefingText}</p>}
 

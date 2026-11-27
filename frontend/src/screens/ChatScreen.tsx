@@ -503,8 +503,11 @@ export function ChatScreen() {
             <button className="icon-btn composer-btn" data-testid="composer-attach" title="Attach an image, document, or audio file" aria-label="Attach image, document, or audio" onClick={() => fileRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
             <input id="chat-input" data-testid="chat-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message Little Muse…" aria-label="Chat message" autoComplete="off" enterKeyHint="send" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }} />
             <button className="icon-btn composer-btn" data-testid="composer-mic" title="Voice dictation (Whisper when connected, else browser speech)" aria-label="Voice dictation" onClick={toggleMic} style={listening ? { color: 'var(--red)' } : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
-            <button className="icon-btn composer-btn" data-testid="composer-talk" title="Talk (real-time voice)" aria-label="Talk (real-time voice)" onClick={() => void openVoice()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2m3-6v12m3-15v18m3-15v12m3-9v6" /></svg></button>
-            <button className={`send-btn${input.trim() ? ' has-text' : ''}`} data-testid="composer-send" aria-label="Send message" title="Send message" disabled={sending} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
+            {(input.trim() || pendingName || pendingDoc || pendingAudio || sending) ? (
+              <button className={`send-btn${input.trim() ? ' has-text' : ''}`} data-testid="composer-send" aria-label="Send message" title="Send message" disabled={sending} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
+            ) : (
+              <button className="icon-btn composer-btn" data-testid="composer-talk" title="Talk (real-time voice)" aria-label="Talk (real-time voice)" onClick={() => void openVoice()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2m3-6v12m3-15v18m3-15v12m3-9v6" /></svg></button>
+            )}
             <input ref={fileRef} type="file" accept="image/*,.pdf,.docx,.xlsx,.csv,.txt,.md,audio/mpeg,audio/wav,audio/webm,audio/mp4,.m4a,.mp3" hidden onChange={(e) => attach(e.target.files?.[0])} />
           </div>
         </footer>
