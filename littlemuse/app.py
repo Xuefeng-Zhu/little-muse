@@ -29,7 +29,7 @@ from .config import Settings, get_settings
 from . import gateway
 from .connectors import (
     agentmail_from_env, box_files_from_env, browserbase_from_env,
-    connector_status, semantic_index_from_env, vocal_bridge_from_env,
+    connector_status, ember_only, semantic_index_from_env, vocal_bridge_from_env,
 )
 from .consolidation import (
     CONSOLIDATION_TITLE, ensure_consolidation_schedule, run_consolidation,
@@ -1608,7 +1608,8 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             "agentmail_email": cfg.get("agentmail_email"),
             "agentmail_display_name": cfg.get("agentmail_display_name"),
             "dictation_engine": cfg.get("dictation_engine") or "auto",
-            "whisper_available": bool(gateway.get_base_url("huggingface")),
+            "whisper_available": (not ember_only()) and bool(gateway.get_base_url("huggingface")),
+            "ember_only": ember_only(),
         }
 
     @app.get("/api/user-settings")

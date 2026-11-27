@@ -94,7 +94,10 @@ def request_voice_token(participant_name: str, env=None,
 
     env = os.environ if env is None else env
     from . import gateway
+    from .connectors import ember_only
 
+    if ember_only():
+        raise VoiceUnavailable("voice is off in Ember-only mode")
     base = gateway.get_base_url("vocal-bridge", gateway_map)
     try:
         if base:

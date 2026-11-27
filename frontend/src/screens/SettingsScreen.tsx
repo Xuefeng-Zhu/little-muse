@@ -137,12 +137,12 @@ export function SettingsScreen() {
                       <span className="list-title">{meta.label}</span>
                       {meta.sub && <span className="list-sub">{meta.sub}</span>}
                     </span>
-                    {(c.via_gateway || c.enabled) ? <span className="pill pill-connected">Connected</span> : <span className="pill pill-off">Off</span>}
+                    {c.ember_only_disabled ? <span className="pill pill-off">Off · Ember-only</span> : (c.via_gateway || c.enabled) ? <span className="pill pill-connected">Connected</span> : <span className="pill pill-off">Off</span>}
                     <span className="list-chev" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span>
                   </div>
                   {open && (
                     <div className="conn-detail">
-                      <div>{c.via_gateway ? 'Connected via Fly gateway' : c.enabled ? 'Connected' : 'Not connected'} · Key from <code>{c.key_env}</code> · {c.key_present ? 'key present' : 'no key'}{c.gateway_base_url ? <><br />Gateway: <code>{c.gateway_base_url}</code></> : null}</div>
+                      <div>{c.ember_only_disabled ? 'Turned off: this build runs every AI feature on Muse Ember only' : c.via_gateway ? 'Connected via Fly gateway' : c.enabled ? 'Connected' : 'Not connected'} · Key from <code>{c.key_env}</code> · {c.key_present ? 'key present' : 'no key'}{c.gateway_base_url ? <><br />Gateway: <code>{c.gateway_base_url}</code></> : null}</div>
                       {c.name === 'pinecone' && c.enabled && (
                         <div className="actions"><button className="secondary" disabled={busyAction === c.name + 'Create index (approval)'} onClick={() => void connAction(c.name, 'Create index (approval)', async () => { const r = await api.pineconeCreateIndex(); return (r as { error?: string }).error ?? 'Proposed create-index approval — see Inbox.'; })}>Create index (approval)</button></div>
                       )}
@@ -191,6 +191,16 @@ export function SettingsScreen() {
 
           <section className="settings-section" data-name="Voice" data-active={section === 'Voice'}>
           <SectionLabel>Voice</SectionLabel>
+          {userSettings?.ember_only ? (
+          <ListGroup>
+            <div className="browse-toggle" data-testid="voice-ember-only">
+              <span className="list-main">
+                <span className="list-title">Voice is off</span>
+                <span className="list-sub">This build runs every AI feature on Muse Ember only, so third-party speech services are turned off.</span>
+              </span>
+            </div>
+          </ListGroup>
+          ) : (
           <ListGroup>
             <VoiceSettings settings={userSettings} onChange={async (patch) => {
               const next = await api.putUserSettings(patch);
@@ -198,6 +208,7 @@ export function SettingsScreen() {
               pushToast('Voice settings saved.');
             }} />
           </ListGroup>
+          )}
           </section>
 
           <section className="settings-section" data-name="Skills" data-active={section === 'Skills'}>

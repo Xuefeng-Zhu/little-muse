@@ -25,6 +25,13 @@ from littlemuse.timeline import TimelineStore
 
 
 @pytest.fixture(autouse=True)
+def _connectors_enabled(monkeypatch):
+    """Existing connector tests exercise the adapters; Ember-only mode is
+    covered explicitly in test_ember_only.py."""
+    monkeypatch.setenv("LITTLEMUSE_EMBER_ONLY", "0")
+
+
+@pytest.fixture(autouse=True)
 def _offline_gateway():
     """No network in tests: seed the Fly gateway cache empty (fresh)."""
     gateway.set_cache({})

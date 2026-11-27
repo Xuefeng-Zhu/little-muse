@@ -66,6 +66,7 @@ export function ChatScreen() {
   const refreshAll = useAppStore((s) => s.refreshAll);
   const pushToast = useAppStore((s) => s.pushToast);
   const [messages, setMessages] = React.useState<Msg[]>([]);
+  const [emberOnly, setEmberOnly] = React.useState(false);
   const [loadingEarlier, setLoadingEarlier] = React.useState(false);
   const prevScrollTopRef = React.useRef(0);
   const hasMoreRef = React.useRef(false);
@@ -161,7 +162,7 @@ export function ChatScreen() {
 
   React.useEffect(() => { if (currentChatId != null) void loadVoiceCalls(currentChatId); else setVoiceCalls([]); }, [currentChatId, loadVoiceCalls]);
   React.useEffect(() => {
-    void api.getUserSettings().then((u) => setDictationEngine(u.dictation_engine || 'auto')).catch(() => undefined);
+    void api.getUserSettings().then((u) => { setDictationEngine(u.dictation_engine || 'auto'); setEmberOnly(!!u.ember_only); }).catch(() => undefined);
     void api.getDictationStatus().then((d) => setWhisperAvailable(!!d.whisper_available)).catch(() => undefined);
   }, []);
 
@@ -320,7 +321,7 @@ export function ChatScreen() {
     const down = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat || spaceHeldRef.current) return;
       if (document.activeElement !== inputEl || inputEl.value.trim()) return;
-      if (!useWhisper) return;
+      if (!useWhisper || emberOnly) return;
       e.preventDefault();
       spaceHeldRef.current = true;
       void startWhisperDictation();
@@ -444,7 +445,7 @@ export function ChatScreen() {
         <h1>Chat</h1>
         <span className="chat-head-sub">Ask, remind, plan</span>
         <span className="chat-head-spacer" />
-        <button className="icon-btn icon-btn-sm" data-testid="chat-talk" aria-label="Talk" title="Talk" onClick={() => void openVoice()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2m3-6v12m3-15v18m3-15v12m3-9v6" /></svg></button>
+        {!emberOnly && <button className="icon-btn icon-btn-sm" data-testid="chat-talk" aria-label="Talk" title="Talk" onClick={() => void openVoice()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2m3-6v12m3-15v18m3-15v12m3-9v6" /></svg></button>}
         <button className="icon-btn icon-btn-sm chat-rail-toggle" aria-haspopup="dialog" aria-label="Open status" title="Open status" onClick={() => setStatusOpen(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg>
         </button>
@@ -502,9 +503,9 @@ export function ChatScreen() {
           <div className="chat-composer" role="form" aria-label="Message composer" data-testid="chat-composer">
             <button className="icon-btn composer-btn" data-testid="composer-attach" title="Attach an image, document, or audio file" aria-label="Attach image, document, or audio" onClick={() => fileRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
             <input id="chat-input" data-testid="chat-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message Little Muse…" aria-label="Chat message" autoComplete="off" enterKeyHint="send" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }} />
-            <button className="icon-btn composer-btn" data-testid="composer-mic" title="Voice dictation (Whisper when connected, else browser speech)" aria-label="Voice dictation" onClick={toggleMic} style={listening ? { color: 'var(--red)' } : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
-            {(input.trim() || pendingName || pendingDoc || pendingAudio || sending) ? (
-              <button className={`send-btn${input.trim() ? ' has-text' : ''}`} data-testid="composer-send" aria-label="Send message" title="Send message" disabled={sending} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
+            {!emberOnly && <button className="icon-btn composer-btn" data-testid="composer-mic" title="Voice dictation (Whisper when connected, else browser speech)" aria-label="Voice dictation" onClick={toggleMic} style={listening ? { color: 'var(--red)' } : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
+            {(emberOnly || input.trim() || pendingName || pendingDoc || pendingAudio || sending) ? (
+              <button className={`send-btn${input.trim() ? ' has-text' : ''}`} data-testid="composer-send" aria-label="Send message" title="Send message" disabled={sending || (emberOnly && !(input.trim() || pendingName || pendingDoc || pendingAudio))} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
             ) : (
               <button className="icon-btn composer-btn" data-testid="composer-talk" title="Talk (real-time voice)" aria-label="Talk (real-time voice)" onClick={() => void openVoice()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2m3-6v12m3-15v18m3-15v12m3-9v6" /></svg></button>
             )}
@@ -512,7 +513,7 @@ export function ChatScreen() {
           </div>
         </footer>
       </div>
-      {isMock && !voiceOpen && (
+      {isMock && !emberOnly && !voiceOpen && (
         <button className="demo-call-btn" data-testid="demo-call" title="Play a scripted voice call (no network)" onClick={() => void openVoice()}>Demo call</button>
       )}
       </div>

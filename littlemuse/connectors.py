@@ -50,6 +50,10 @@ def _gw_base(name: str, gateway_map=None):
     return gateway.get_base_url(name, _gateway_map(gateway_map))
 
 
+# Connectors whose service runs a non-Ember AI model; off in Ember-only mode.
+NON_EMBER_AI_CONNECTORS = ("pinecone", "exa", "vocal-bridge", "huggingface")
+
+
 def connector_status(env=None, gateway_map=None) -> list:
     """[{name, enabled, key_env, key_present, via_gateway, gateway_base_url}]
 
@@ -64,9 +68,11 @@ def connector_status(env=None, gateway_map=None) -> list:
     for name in ("pinecone", "box", "exa", "browserbase", "vocal-bridge", "agentmail"):
         key_env = CONNECTOR_KEY_ENVS[name]
         via = bool(_gw_base(name, gateway_map))
+        blocked = name in NON_EMBER_AI_CONNECTORS and ember_only()
         out.append({
             "name": name,
-            "enabled": via or present(key_env),
+            "enabled": (via or present(key_env)) and not blocked,
+            "ember_only_disabled": blocked,
             "key_env": key_env,
             "key_present": present(key_env),
             "via_gateway": via,
@@ -77,6 +83,18 @@ def connector_status(env=None, gateway_map=None) -> list:
 
 
 # --- Pinecone semantic index ----------------------------------------------------
+
+
+def ember_only() -> bool:
+    """Ember-only mode (default on): every AI feature runs on Muse Ember.
+
+    Disables connectors that call other AI models (Pinecone integrated
+    embeddings, Exa neural search, Vocal Bridge voice, Hugging Face Whisper).
+    Set LITTLEMUSE_EMBER_ONLY=0 to re-enable them.
+    """
+    v = (os.environ.get("LITTLEMUSE_EMBER_ONLY", "1") or "1").strip().lower()
+    return v not in ("0", "false", "no", "off")
+
 
 class SemanticIndex:
     """Interface: embedding-backed recall alongside local BM25."""
@@ -239,6 +257,8 @@ class PineconeIndex(SemanticIndex):
 
 
 def semantic_index_from_env(env=None, gateway_map=None) -> SemanticIndex | None:
+    if ember_only():
+        return None
     env = os.environ if env is None else env
     base = _gw_base("pinecone", gateway_map)
     if base:
@@ -415,6 +435,8 @@ class ExaSearch(WebSearch):
 
 def exa_search_from_env(env=None, gateway_map=None) -> WebSearch | None:
     """ExaSearch via gateway discovery, else via EXA_API_KEY, else None."""
+    if ember_only():
+        return None
     env = os.environ if env is None else env
     base = _gw_base("exa", gateway_map)
     if base:
@@ -581,6 +603,8 @@ class VocalBridge(SpeechToText):
 
 
 def vocal_bridge_from_env(env=None, gateway_map=None) -> SpeechToText | None:
+    if ember_only():
+        return None
     env = os.environ if env is None else env
     base = _gw_base("vocal-bridge", gateway_map)
     if base:
@@ -656,6 +680,8 @@ class HuggingFaceWhisper:
 
 def huggingface_whisper_from_env(env=None, gateway_map=None) -> HuggingFaceWhisper | None:
     """Gateway connector only; None when the huggingface connector is absent."""
+    if ember_only():
+        return None
     base = _gw_base("huggingface", gateway_map)
     if not base:
         return None
