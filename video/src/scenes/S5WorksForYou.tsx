@@ -42,7 +42,7 @@ export const S5WorksForYou: React.FC = () => {
         }}
       >
         <div style={{transform: `scale(${zoom})`}}>
-          <IPhoneFrame src={SHOTS[idx]} width={420} />
+          <IPhoneFrame src={SHOTS[idx]} width={420} clip={idx === 0 ? {src: "rec/remind.mp4", startFrom: 255} : undefined} />
         </div>
       </div>
     </AbsoluteFill>

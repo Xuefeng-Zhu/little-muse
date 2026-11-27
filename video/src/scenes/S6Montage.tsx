@@ -6,7 +6,7 @@ import {BODY, HEADLINE, INK} from "../theme";
 const PAGES = [
   {src: "shots/m-home.png", label: "Your day at a glance", sub: "Home", at: 6},
   {src: "shots/m-discover-ideas.png", label: "Ideas it noticed", sub: "Discover · Ideas", at: 150},
-  {src: "shots/m-goals.png", label: "Goals that keep moving", sub: "Goals", at: 294},
+  {src: "shots/m-goals.png", label: "Swap your Muse anytime", sub: "Six characters, or your own photo", at: 294},
 ];
 
 export const S6Montage: React.FC = () => {
@@ -45,7 +45,7 @@ export const S6Montage: React.FC = () => {
         }}
       >
         <div style={{transform: `scale(${zoom})`}}>
-          <IPhoneFrame src={page.src} width={420} />
+          <IPhoneFrame src={page.src} width={420} clip={idx === 2 ? {src: "rec/avatar.mp4", from: 296, startFrom: 60, rate: 1.7} : undefined} />
         </div>
       </div>
     </AbsoluteFill>

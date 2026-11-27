@@ -6,8 +6,8 @@ import {BLUE, BODY, HEADLINE, INK} from "../theme";
 
 const CALLOUTS = [
   {text: "Remembers what matters", at: 60},
-  {text: "Learns what you teach it", at: 240},
-  {text: "Plans your weekend", at: 430},
+  {text: "Answers live, on Muse Ember", at: 200},
+  {text: "Sets reminders in plain words", at: 430},
 ];
 
 export const S3Chat: React.FC = () => {
@@ -16,7 +16,6 @@ export const S3Chat: React.FC = () => {
   const entered = spring({frame: frame - 3, fps, config: {damping: 14}});
   const head = spring({frame: frame - 1, fps, config: {damping: 12}});
   // Scroll the tall chat screenshot inside the phone, top -> bottom.
-  const scroll = interpolate(frame, [0, 616], [0, 1], {extrapolateLeft: "clamp", extrapolateRight: "clamp"});
   // Soft glow highlight pulses as each caption chip pops.
   const pulse = (at: number) =>
     interpolate(frame, [at, at + 20, at + 50], [0, 0.55, 0.45], {
@@ -48,7 +47,7 @@ export const S3Chat: React.FC = () => {
           boxShadow: `0 0 90px rgba(8,102,255,${0.15 + glow})`,
         }}
       >
-        <IPhoneFrame src="chat/m-chat-final.png" width={420} scroll={scroll} />
+        <IPhoneFrame src="chat/m-chat-final.png" width={420} clip={frame < 420 ? {src: "rec/chat.mp4"} : {src: "rec/remind.mp4", from: 420, rate: 1.6}} />
       </div>
       <div
         style={{

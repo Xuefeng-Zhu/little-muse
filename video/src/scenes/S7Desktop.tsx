@@ -25,7 +25,7 @@ export const S7Desktop: React.FC = () => {
           transform: `translateX(-50%) scale(${entered})`,
         }}
       >
-        <LaptopFrame src={second ? "shots/d-chat.png" : "shots/d-home.png"} width={1500} />
+        <LaptopFrame src="shots/d-home.png" width={1500} clip={second ? {src: "rec/desk.mp4", from: 197, startFrom: 20, rate: 1.9} : undefined} />
       </div>
       <div
         style={{
@@ -41,7 +41,7 @@ export const S7Desktop: React.FC = () => {
           fontSize: 36,
         }}
       >
-        {second ? "Chat with the rail open" : "Home dashboard, on the big screen"}
+        {second ? "Jump anywhere with the keyboard" : "Home dashboard, on the big screen"}
       </div>
       <div
         style={{

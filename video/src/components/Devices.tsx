@@ -1,5 +1,13 @@
 import React from "react";
-import {Img, staticFile} from "remotion";
+import {Img, OffthreadVideo, Sequence, staticFile} from "remotion";
+
+export type Clip = {src: string; startFrom?: number; rate?: number; from?: number};
+
+const ClipView: React.FC<{clip: Clip}> = ({clip}) => (
+  <Sequence from={clip.from ?? 0} layout="none">
+    <OffthreadVideo src={staticFile(clip.src)} startFrom={clip.startFrom ?? 0} playbackRate={clip.rate ?? 1} muted style={{width: "100%", height: "100%", objectFit: "cover"}} />
+  </Sequence>
+);
 
 export const IPhoneFrame: React.FC<{
   src: string;
@@ -7,7 +15,8 @@ export const IPhoneFrame: React.FC<{
   panY?: number;
   // 0..1: scroll the (zoomed) screenshot vertically inside the screen.
   scroll?: number;
-}> = ({src, width = 330, panY = 0, scroll}) => {
+  clip?: Clip;
+}> = ({src, width = 330, panY = 0, scroll, clip}) => {
   // Screenshots are 390x844 @3x = 1170x2532, so height = width * 2532/1170.
   const height = Math.round(width * 2.165);
   return (
@@ -45,7 +54,7 @@ export const IPhoneFrame: React.FC<{
           position: "relative",
         }}
       >
-        <Img
+        {clip ? <ClipView clip={clip} /> : <Img
           src={staticFile(src)}
           style={
             scroll !== undefined
@@ -68,13 +77,13 @@ export const IPhoneFrame: React.FC<{
                   transform: `translateY(${panY * 0.4}px)`,
                 }
           }
-        />
+        />}
       </div>
     </div>
   );
 };
 
-export const LaptopFrame: React.FC<{src: string; width?: number}> = ({src, width = 1180}) => {
+export const LaptopFrame: React.FC<{src: string; width?: number; clip?: Clip}> = ({src, width = 1180, clip}) => {
   // Screen height from the inner width (padding 18x2 + border 2x2 = 40).
   const height = Math.round((width - 40) * (900 / 1440));
   return (
@@ -90,7 +99,7 @@ export const LaptopFrame: React.FC<{src: string; width?: number}> = ({src, width
         }}
       >
         <div style={{width: "100%", height: height, borderRadius: 8, overflow: "hidden"}}>
-          <Img src={staticFile(src)} style={{width: "100%", height: "100%", objectFit: "cover"}} />
+          {clip ? <ClipView clip={clip} /> : <Img src={staticFile(src)} style={{width: "100%", height: "100%", objectFit: "cover"}} />}
         </div>
       </div>
       <div
