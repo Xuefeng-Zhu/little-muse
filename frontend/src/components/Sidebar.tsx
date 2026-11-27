@@ -43,6 +43,9 @@ export function Sidebar({ route, onNavigate }: { route: NavRoute; onNavigate: (r
   const setChats = useAppStore((s) => s.setChats);
   const setCurrentChatId = useAppStore((s) => s.setCurrentChatId);
   const profile = useAppStore((s) => s.profile);
+  const status = useAppStore((s) => s.status);
+  const streaming = useAppStore((s) => s.streaming);
+  const setStatusOpen = useAppStore((s) => s.setStatusOpen);
   const approvalsPending = useAppStore((s) => s.approvalsPending);
   const [menu, setMenu] = React.useState<{ id: number; name: string; x: number; y: number } | null>(null);
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -79,6 +82,13 @@ export function Sidebar({ route, onNavigate }: { route: NavRoute; onNavigate: (r
       {drawerOpen && <button type="button" className="drawer-scrim" aria-label="Close menu" onClick={() => setDrawer(false)} />}
       <aside id="sidebar" ref={drawerRef} className={`sidebar${drawerOpen ? ' open' : ''}`} aria-label="Main navigation" {...(drawerOpen ? { role: 'dialog', 'aria-modal': true } : {})}>
         <div className="brand"><Avatar size="sm" /><span className="brand-name">{profile.name}</span></div>
+        <button className="brand-status" aria-haspopup="dialog" aria-label="Open status panel" onClick={() => setStatusOpen(true)}>
+          <Avatar size="sm" />
+          <span className="brand-status-text">
+            <span className="brand-status-name">{profile.name}</span>
+            <span className="brand-status-sub" role="status" aria-live="polite" aria-atomic="true"><span className={`status-dot${streaming || status.statusKind === 'running' ? ' working' : ''}`} aria-hidden="true" /><span key={status.statusKind + '|' + (streaming ? 's' : 'n')}>{streaming ? 'Working…' : status.text}</span></span>
+          </span>
+        </button>
         <nav className="main-nav" aria-label="Sections">
           {NAV.map((n) => (
             <button key={n.id} data-tab={n.id} aria-current={route === n.id ? 'page' : undefined} className="nav-item" onClick={() => go(n.id)}>
