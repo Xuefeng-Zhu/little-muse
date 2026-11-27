@@ -25,7 +25,7 @@ export function applyStatusUpdate(prev: StatusSlice, payload: api.AgentStatus, b
 }
 
 // Pure: SSE interim-text handling — only final delta/error text reaches the bubble.
-export type StreamSnapshot = { bubble: string; thinking: string; showThinking: boolean; showTyping: boolean; workers: { index: number; status: string; task?: string }[]; receipt: string | null; error: string | null; finished: boolean };
+export type StreamSnapshot = { bubble: string; thinking: string; showThinking: boolean; showTyping: boolean; workers: { index: number; status: string; task?: string }[]; receipt: string | null; error: string | null; finished: boolean; browseJobId: string | null };
 export class StreamAccumulator {
   bubble = '';
   thinking = '';
@@ -34,6 +34,7 @@ export class StreamAccumulator {
   errorMsg: string | null = null;
   receipt: string | null = null;
   workers: { index: number; status: string; task?: string }[] = [];
+  browseJobId: string | null = null;
   handle(evt: api.SseEvent): void {
     switch (evt.type) {
       case 'thinking':
@@ -46,6 +47,7 @@ export class StreamAccumulator {
         break;
       case 'worker':
         this.workers.push({ index: evt.index, status: evt.status, task: evt.task });
+        if (evt.job_id) this.browseJobId = evt.job_id;
         break;
       case 'error':
         this.thinking = '';
@@ -71,6 +73,7 @@ export class StreamAccumulator {
       receipt: this.receipt,
       error: this.errorMsg,
       finished: this.finished,
+      browseJobId: this.browseJobId,
     };
   }
   // Old fallback: stream closed with only thinking text -> show it.

@@ -30,6 +30,8 @@ export function SettingsScreen() {
   const [expanded, setExpanded] = React.useState<string | null>(null);
   const [connOut, setConnOut] = React.useState<Record<string, string>>({});
   const [busyAction, setBusyAction] = React.useState<string | null>(null);
+  const [userSettings, setUserSettings] = React.useState<api.UserSettings | null>(null);
+  const [agentmail, setAgentmail] = React.useState<api.AgentmailSettings | null>(null);
   const section = useAppStore((s) => s.settingsSection);
   const setSection = useAppStore((s) => s.setSettingsSection);
 
@@ -37,6 +39,8 @@ export function SettingsScreen() {
     setLoading(true);
     try { setBudget(await api.getBudget()); } catch { /* ignore */ }
     try { const d = await api.listConnectors(); setConnectors(d.connectors || []); } catch { setConnectors([]); }
+    try { setUserSettings(await api.getUserSettings()); } catch { setUserSettings(null); }
+    try { setAgentmail(await api.agentmailSettings()); } catch { setAgentmail(null); }
     setLoading(false);
   }, [setBudget]);
   React.useEffect(() => { void load(); }, [load]);
@@ -148,10 +152,25 @@ export function SettingsScreen() {
                         </div>
                       )}
                       {c.name === 'agentmail' && c.enabled && (
-                        <div className="actions"><button className="secondary" disabled={busyAction === c.name + 'List inboxes'} onClick={() => void connAction(c.name, 'List inboxes', async () => { const r = await api.agentmailInboxes() as { error?: string; inboxes?: { email?: string; id?: string }[] }; return r.error ?? ((r.inboxes || []).length ? (r.inboxes || []).map((i) => i.email || i.id || '').join(', ') : 'No inboxes.'); })}>List inboxes</button></div>
+                        <AgentmailDetail
+                          settings={agentmail}
+                          onAction={connAction}
+                          busy={busyAction}
+                          refresh={load}
+                        />
                       )}
                       {c.name === 'browserbase' && c.enabled && (
-                        <BrowserFetch onAction={connAction} name={c.name} busy={busyAction === c.name + 'Fetch (approval)'} />
+                        <>
+                          <BrowseToggle
+                            settings={userSettings}
+                            onChange={async (on) => {
+                              const next = await api.putUserSettings({ browse_enabled: on });
+                              setUserSettings(next);
+                              pushToast(on ? 'Web browsing on.' : 'Web browsing off.');
+                            }}
+                          />
+                          <BrowserFetch onAction={connAction} name={c.name} busy={busyAction === c.name + 'Fetch (approval)'} />
+                        </>
                       )}
                       {c.name === 'vocal-bridge' && c.enabled && (
                         <div className="actions">
@@ -192,6 +211,70 @@ export function SettingsScreen() {
           </ListGroup>
           </section>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BrowseToggle({ settings, onChange }: { settings: api.UserSettings | null; onChange: (on: boolean) => Promise<void> }) {
+  const effective = settings?.browse_effective ?? (settings?.browse_enabled ?? true);
+  return (
+    <label className="browse-toggle" data-testid="browse-toggle">
+      <span className="list-main">
+        <span className="list-title">Let Little Muse browse the web</span>
+        <span className="list-sub">Read-only browsing in a real browser — store stock, prices, opening hours</span>
+      </span>
+      <input
+        type="checkbox"
+        aria-label="Let Little Muse browse the web"
+        checked={effective}
+        onChange={(e) => void onChange(e.target.checked)}
+      />
+    </label>
+  );
+}
+
+function AgentmailDetail({ settings, onAction, busy, refresh }: {
+  settings: api.AgentmailSettings | null;
+  onAction: (n: string, l: string, f: () => Promise<string>) => Promise<void>;
+  busy: string | null;
+  refresh: () => Promise<void>;
+}) {
+  const name = 'agentmail';
+  const [selected, setSelected] = React.useState('');
+  return (
+    <div>
+      <div className="small" data-testid="agentmail-inbox">
+        {settings?.configured && settings.email ? (
+          <>Little Muse inbox: <code>{settings.email}</code><br />Forward anything to that address.</>
+        ) : (
+          <>No inbox configured yet. Create one or pick an existing inbox.</>
+        )}
+      </div>
+      <div className="actions">
+        <button className="secondary" disabled={busy === name + 'Create inbox'} onClick={() => void onAction(name, 'Create inbox', async () => {
+          const r = await api.agentmailCreate() as { error?: string };
+          if (r.error) return r.error;
+          await refresh();
+          return 'Inbox created — see above.';
+        })}>Create inbox</button>
+      </div>
+      {(settings?.inboxes || []).length > 0 && (
+        <div className="actions">
+          <select aria-label="Existing inbox" value={selected} onChange={(e) => setSelected(e.target.value)}>
+            <option value="">Pick an existing inbox…</option>
+            {(settings?.inboxes || []).map((i) => {
+              const id = i.inbox_id || i.id || '';
+              return <option key={id} value={id}>{i.email || id}{i.display_name ? ` (${i.display_name})` : ''}</option>;
+            })}
+          </select>
+          <button className="secondary" disabled={!selected} onClick={() => void onAction(name, 'Use existing', async () => {
+            const r = await api.agentmailUse(selected) as { error?: string };
+            if (r.error) return r.error;
+            await refresh();
+            return 'Inbox selected.';
+          })}>Use existing</button>
         </div>
       )}
     </div>

@@ -18,6 +18,7 @@ type HomeData = {
   feed?: { title: string }[];
   goals?: { id: number; title: string; progress: number }[];
   budget?: { spent: number; abs_cap?: number; hard_stop?: number; projected_days: number | null; cache_hit_pct: number };
+  agentmail?: { configured?: boolean; email?: string | null };
 };
 
 function greeting(): string {
@@ -151,6 +152,12 @@ export function HomeScreen() {
               <span className="agent-status"><span className={`status-dot${status.working ? ' working' : ''}`} aria-hidden="true" /><span>{status.text}</span></span>
             </span>
           </section>
+          {data?.agentmail?.configured && data.agentmail.email && (
+            <section className="card home-inbox" aria-label="Little Muse inbox" data-testid="home-inbox">
+              <span className="small">Forward anything to <code data-testid="home-inbox-email">{data.agentmail.email}</code></span>
+              <button className="secondary" onClick={() => void navigator.clipboard?.writeText(data.agentmail?.email || '')} aria-label="Copy Little Muse inbox address">Copy</button>
+            </section>
+          )}
           <form className="home-ask" data-testid="home-ask" onSubmit={(e) => { e.preventDefault(); askChat(); }}>
             <input type="text" placeholder="Ask Little Muse…" aria-label="Ask Little Muse" value={ask} onChange={(e) => setAsk(e.target.value)} />
             <button type="submit" className="go home-ask-send" data-testid="home-ask-send" disabled={!ask.trim()}>Ask</button>

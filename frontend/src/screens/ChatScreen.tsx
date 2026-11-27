@@ -3,6 +3,7 @@ import { useAppStore, StreamAccumulator } from '../store/store';
 import * as api from '../api';
 import { Md, timeOf } from '../utils/md';
 import { Avatar } from '../avatar/Avatar';
+import { LiveBrowserCard } from '../components/LiveBrowserCard';
 
 const SUGGESTIONS = ['What should we cook this week?', 'Remind me about daycare pickup', "Plan Mia's birthday"];
 
@@ -32,11 +33,18 @@ export function ChatScreen() {
   const [loading, setLoading] = React.useState(false);
   const [summary, setSummary] = React.useState<string | null>(null);
   const [approvals, setApprovals] = React.useState<api.Approval[]>([]);
-  const [input, setInput] = React.useState('');
+  const [input, setInput] = React.useState(() => {
+    try {
+      const v = sessionStorage.getItem('lm-discuss');
+      if (v) sessionStorage.removeItem('lm-discuss');
+      return v ?? '';
+    } catch { return ''; }
+  });
   const [pendingImage, setPendingImage] = React.useState<string | null>(null);
   const [pendingName, setPendingName] = React.useState('');
   const [sending, setSending] = React.useState(false);
   const [listening, setListening] = React.useState(false);
+  const [browseJobId, setBrowseJobId] = React.useState<string | null>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const abortRef = React.useRef<AbortController | null>(null);
@@ -71,6 +79,7 @@ export function ChatScreen() {
     setStreaming(true, 'thinking');
     setMessages((m) => [...m, { id: `u${Date.now()}`, who: 'user', text: message + (pendingImage ? ' + image' : ''), receipt: null, ts: Date.now() / 1000 }]);
     setWorkers([]); setThinking(''); setReceipt(null); setStreamBubble('');
+    setBrowseJobId(null);
     setShowTyping(true); setShowThinking(false);
     const image = pendingImage;
     setPendingImage(null); setPendingName('');
@@ -81,9 +90,9 @@ export function ChatScreen() {
       await api.streamChat(chatId, message, image, (evt) => {
         if (evt.type === 'thinking') { setStreaming(true, 'thinking'); acc.handle(evt); const s = acc.snapshot(); setThinking(s.thinking); setShowThinking(s.showThinking); setShowTyping(s.showTyping); }
         else if (evt.type === 'delta') { acc.handle(evt); const s = acc.snapshot(); setStreamBubble(s.bubble); setShowThinking(false); setThinking(''); setShowTyping(false); }
-        else if (evt.type === 'worker') { setStreaming(true, 'working'); acc.handle(evt); setWorkers(acc.snapshot().workers); }
+        else if (evt.type === 'worker') { setStreaming(true, 'working'); acc.handle(evt); const s = acc.snapshot(); setWorkers(s.workers); if (s.browseJobId) setBrowseJobId(s.browseJobId); }
         else if (evt.type === 'error') { acc.handle(evt); const s = acc.snapshot(); setStreamBubble(s.bubble); setShowTyping(false); }
-        else if (evt.type === 'done') { acc.handle(evt); triggerHappy(); const s = acc.snapshot(); setReceipt(s.receipt); }
+        else if (evt.type === 'done') { acc.handle(evt); triggerHappy(); const s = acc.snapshot(); setReceipt(s.receipt); if (s.browseJobId) setBrowseJobId(s.browseJobId); }
       }, controller.signal);
       acc.finalize();
       const snap = acc.snapshot();
@@ -178,6 +187,7 @@ export function ChatScreen() {
             {summary && <div className="small">Earlier turns summarized: {summary}</div>}
             {items}
             {workers.map((w, i) => <div key={i} className="worker-chip">Worker {w.index}: {w.status}{w.task ? ` — ${w.task}` : ''}</div>)}
+            {browseJobId && <LiveBrowserCard jobId={browseJobId} onStop={() => abortRef.current?.abort()} />}
             {approvals.map((a) => (
               <div key={a.id} className="approval-card">
                 <strong>#{a.id} {a.kind}: {a.title}</strong> <span className="pill">{a.status}</span>

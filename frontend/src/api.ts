@@ -18,6 +18,9 @@ export type ScheduleItem = { id: number; kind: string; title: string; status: st
 export type Approval = { id: number; kind: string; title: string; status: string; payload: Record<string, unknown>; note?: string };
 export type EmailItem = { subject?: string; from_addr?: string; ts?: number; body?: string };
 export type Connector = { name: string; enabled: boolean; key_env: string; key_present: boolean; via_gateway: boolean; gateway_base_url: string | null; connected_via: string | null };
+export type UserSettings = { browse_enabled: boolean | null; browse_effective: boolean; browse_discovered: boolean; approval_policy: Record<string, string>; agentmail_inbox_id: string | null; agentmail_email: string | null; agentmail_display_name: string | null };
+export type BrowseJob = { id: string; goal: string; status: string; current_step: string; current_url: string; last_frame: string; summary: string; error: string };
+export type AgentmailSettings = { configured: boolean; inbox_id: string | null; email: string | null; display_name: string | null; inboxes: { inbox_id?: string; id?: string; email?: string; display_name?: string }[] };
 export type LedgerCall = { ts_iso: string; feature: string; cost_usd: number; status: string };
 
 let onError: (msg: string) => void = () => {};
@@ -134,12 +137,37 @@ export const runConsolidation = () => post<{ approval_ids: number[]; error?: str
 // -- budget / ledger --
 export const getLedger = (limit = 50) => api<{ calls: LedgerCall[] }>(`/api/ledger?limit=${limit}`);
 export const resetBudget = () => post<{ ok: boolean }>('/api/budget/reset');
+// -- user settings / browse / agentmail --
+export const getUserSettings = () => api<UserSettings>('/api/user-settings');
+export const putUserSettings = (body: { browse_enabled?: boolean | null; approval_policy?: Record<string, string> }) => put<UserSettings>('/api/user-settings', body);
+export const browseStart = (goal: string, start_url?: string | null) => post<{ job_id: string; status: string }>('/api/browse/start', { goal, start_url: start_url ?? null });
+export const browseGet = (jobId: string) => api<BrowseJob>(`/api/browse/${jobId}`);
+export const agentmailSettings = () => api<AgentmailSettings>('/api/agentmail/settings');
+export const agentmailCreate = () => post<Record<string, unknown>>('/api/agentmail/inbox/create');
+export const agentmailUse = (inbox_id: string) => post<Record<string, unknown>>('/api/agentmail/inbox/use', { inbox_id });
+export const agentmailPoll = () => post<{ added: number }>('/api/agentmail/poll');
+
+export type BrowseEvent =
+  | { type: 'frame'; data: string; url?: string }
+  | { type: 'step'; text: string; url?: string }
+  | { type: 'done'; summary: string; url?: string; frame?: string }
+  | { type: 'error'; message: string }
+  | { type: string; [k: string]: unknown };
+
+export function browseStream(jobId: string, onEvent: (evt: BrowseEvent) => void, signal?: AbortSignal): void {
+  const src = new EventSource(`/api/browse/${jobId}/stream`);
+  src.onmessage = (ev) => {
+    try { onEvent(JSON.parse(ev.data) as BrowseEvent); } catch { /* ignore malformed */ }
+  };
+  src.onerror = () => { /* keep open until done; caller closes */ };
+  signal?.addEventListener('abort', () => src.close());
+}
 
 // -- SSE streaming for chat --
 export type SseEvent =
   | { type: 'thinking'; text: string }
   | { type: 'delta'; text: string }
-  | { type: 'worker'; index: number; status: string; task?: string; text?: string }
+  | { type: 'worker'; index: number; status: string; task?: string; text?: string; job_id?: string; goal?: string; url?: string }
   | { type: 'error'; message: string; readonly?: boolean }
   | { type: 'done'; result: ChatResult };
 

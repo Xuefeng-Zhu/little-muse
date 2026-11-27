@@ -86,4 +86,14 @@ describe('StreamAccumulator interim-text handling', () => {
     expect(snap.finished).toBe(true);
     expect(snap.receipt).toBe('$0.0001 · 72% cached');
   });
+  it('browse worker captures the job id for the live card', () => {
+    const acc = new StreamAccumulator();
+    acc.handle({ type: 'worker', index: 0, status: 'browse_started', job_id: 'job-42', goal: 'check stock' });
+    let snap = acc.snapshot();
+    expect(snap.browseJobId).toBe('job-42');
+    acc.handle({ type: 'delta', text: 'I checked it.' });
+    acc.handle({ type: 'done', result: { content: 'I checked it.', cost_usd: 0.0001, usage: {}, cache_hit_pct: 72, mode: 'full', readonly: false, intent: 'browse', steps: 1, tools_used: ['browse_web'] } });
+    snap = acc.snapshot();
+    expect(snap.browseJobId).toBe('job-42');
+  });
 });

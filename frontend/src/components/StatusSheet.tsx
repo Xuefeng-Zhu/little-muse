@@ -303,11 +303,13 @@ function InboxPanel() {
   const [outbox, setOutbox] = React.useState<{ to: string; subject: string; via: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [detail, setDetail] = React.useState<Email | null>(null);
+  const [agentmail, setAgentmail] = React.useState<{ email?: string | null } | null>(null);
   const setOpen = useAppStore((s) => s.setStatusOpen);
   const pushToast = useAppStore((s) => s.pushToast);
   const load = React.useCallback(async () => {
     setLoading(true);
     try { const d = await api.getInbox(); setEmails(d.emails || []); setOutbox((d.outbox || []) as { to: string; subject: string; via: string }[]); } catch { setEmails([]); setOutbox([]); }
+    try { const h = await api.getHome() as { agentmail?: { email?: string | null } }; setAgentmail(h.agentmail || null); } catch { setAgentmail(null); }
     finally { setLoading(false); }
   }, []);
   React.useEffect(() => { void load(); }, [load]);
@@ -320,6 +322,12 @@ function InboxPanel() {
   const remind = async (e: Email) => { const r = await api.createSchedule({ kind: 'reminder', title: `Reply: ${e.subject || 'message'}`, body: String(e.body || '').slice(0, 500), schedule_kind: 'once' }) as unknown as { error?: string }; pushToast(r.error ? 'Failed' : 'Reminder set'); };
   return (
     <div>
+      {agentmail?.email && (
+        <div className="conn-detail" data-testid="status-inbox" style={{ marginBottom: 8 }}>
+          <span className="small">Forward anything to <code>{agentmail.email}</code></span>
+          <button className="secondary" style={{ marginLeft: 8 }} onClick={() => void navigator.clipboard?.writeText(agentmail.email || '')} aria-label="Copy Little Muse inbox address">Copy</button>
+        </div>
+      )}
       {loading && !emails.length ? <Skeleton lines={3} /> : emails.length === 0 ? <EmptyState message="No messages." /> : emails.map((e, idx) => (
         <div key={idx}>
           <button className="activity-row" aria-expanded={detail === e} onClick={() => setDetail(detail === e ? null : e)} style={{ width: '100%', cursor: 'pointer', textAlign: 'left' }}>

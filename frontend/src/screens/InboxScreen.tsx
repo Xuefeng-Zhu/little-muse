@@ -3,7 +3,7 @@ import { PageHeader, Skeleton, SectionLabel, ListGroup, EmptyState, Sheet, Sheet
 import * as api from '../api';
 import { useAppStore } from '../store/store';
 
-type Email = { subject?: string; from_addr?: string; ts?: number; body?: string };
+type Email = { subject?: string; from_addr?: string; ts?: number; body?: string; source?: string; agentmail_id?: string | null };
 type Approval = { id: number; kind: string; title: string; status: string; payload: Record<string, unknown>; note?: string };
 type Outbox = { to: string; subject: string; via: string };
 
@@ -70,6 +70,15 @@ export function InboxScreen() {
     if (emails.length) setDetailEmail(emails[0] as Email);
   }, [loading, approvals, emails, detailEmail, detailApproval]);
 
+  const [refreshing, setRefreshing] = React.useState(false);
+  const refreshNow = async () => {
+    setRefreshing(true);
+    try { await api.agentmailPoll(); } catch { /* poll is best-effort */ }
+    await load();
+    setRefreshing(false);
+    pushToast('Inbox refreshed.');
+  };
+
   const draftReply = (e: Email) => {
     window.location.hash = '#/chat';
     setTimeout(() => {
@@ -124,6 +133,7 @@ export function InboxScreen() {
                 </span>
                 <span className="inbox-right">
                   <span className="inbox-time">{timeShort(e.ts)}</span>
+                  {e.source === 'agentmail' && <span className="pill pill-agentmail">AgentMail</span>}
                   <span className="inbox-dot" aria-label="Unread" />
                 </span>
               </div>
@@ -158,6 +168,9 @@ export function InboxScreen() {
   return (
     <div className="page-scroll">
       <PageHeader title="Inbox" wide subtitle={loading && !emails.length ? undefined : `${emails.length} message${emails.length === 1 ? '' : 's'}${pending.length ? ` · ${pending.length} waiting` : ''}`} />
+      <div className="actions" style={{ padding: '0 16px 8px' }}>
+        <button className="secondary" data-testid="inbox-refresh" disabled={refreshing} onClick={() => void refreshNow()}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+      </div>
       <div className="two-pane">
         <div className="two-pane-list">{listPane}</div>
         <div className="two-pane-detail">{detailPane}</div>
@@ -179,7 +192,7 @@ function EmailBody({ email, onDraft, onRemind, onAsk, onClose }: { email: Email;
     <div>
       {onClose && <SheetHeader title="Message" onClose={onClose} />}
       <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>{email.subject || '(no subject)'}</h2>
-      <p className="small">{email.from_addr || ''}{email.ts ? ` · ${new Date(email.ts * 1000).toLocaleString()}` : ''}</p>
+      <p className="small">{email.from_addr || ''}{email.ts ? ` · ${new Date(email.ts * 1000).toLocaleString()}` : ''}{email.source ? ` · ${email.source === 'agentmail' ? 'via AgentMail' : 'Demo'}` : ''}</p>
       <div className="email-body" data-testid="email-body">{email.body || '(empty body)'}</div>
       <div className="actions" style={{ marginTop: 16 }}>
         <button className="go go-sm" onClick={onDraft}>Draft reply</button>
@@ -191,12 +204,23 @@ function EmailBody({ email, onDraft, onRemind, onAsk, onClose }: { email: Email;
 }
 
 function ApprovalBody({ approval, onChange, onRefresh, onHappy, onClose }: { approval: Approval; onChange: () => Promise<void>; onRefresh: () => Promise<void>; onHappy: () => void; onClose?: () => void }) {
+  const p = approval.payload as { to?: string; subject?: string; body?: string; from?: string; inbox_id?: string };
+  const isMail = approval.kind === 'email_draft' && (p.to != null || p.subject != null);
   return (
     <div>
       {onClose && <SheetHeader title="Approval" onClose={onClose} />}
       <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>#{approval.id} {approval.kind}: {approval.title}</h2>
       <span className="pill pending">{approval.status}</span>
-      <pre style={{ marginTop: 12 }}>{JSON.stringify(approval.payload, null, 2)}</pre>
+      {isMail ? (
+        <div style={{ marginTop: 12 }} data-testid="approval-mail">
+          <div className="small">From: Little Muse{approval.payload.inbox_id ? ` (${approval.payload.inbox_id})` : ''}</div>
+          <div className="small">To: {p.to || ''}</div>
+          <div className="small">Subject: {p.subject || ''}</div>
+          <div className="email-body" style={{ marginTop: 8 }}>{p.body || '(empty body)'}</div>
+        </div>
+      ) : (
+        <pre style={{ marginTop: 12 }}>{JSON.stringify(approval.payload, null, 2)}</pre>
+      )}
       {approval.status === 'pending' ? (
         <div className="actions">
           <button className="go" onClick={() => void api.approveApproval(approval.id).then(async () => { onHappy(); await onChange(); await onRefresh(); })}>Approve</button>
