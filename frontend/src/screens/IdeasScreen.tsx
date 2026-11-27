@@ -60,7 +60,7 @@ export function IdeasScreen({ bare = false }: { bare?: boolean }) {
 
       <div className="ideas-wrap" data-testid="ideas-wrap">
       <SectionLabel>You can…</SectionLabel>
-      <div className="ideas-car" data-testid="ideas-grid" role="list" aria-label="Suggested starters" tabIndex={0}>
+      <div className="ideas-car" data-testid="ideas-grid" role="list" aria-label="Suggested starters" tabIndex={0} /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- axe scrollable-region-focusable requires it */>
         {HEROES.map((h) => (
           <div key={h.title} className="idea-hero idea-hero-fixed" role="listitem">
             <span className="idea-emoji" aria-hidden="true">{h.emoji}</span>
