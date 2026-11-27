@@ -13,7 +13,8 @@ Built for the [Meta Muse Ember Hackathon](https://cerebralvalley.ai/e/muse-ember
 - **Chat that remembers.** Main chat plus side chats, streaming replies, rolling summaries, paged history, and household memory in Markdown with local search.
 - **Reminders and tasks.** One-off and recurring reminders, scheduled automations, and goals with milestones.
 - **Checks the real web.** Opens a real browser to read prices and stock (for example, a Target product page) and shows the session live in chat.
-- **Reads what you send.** PDF, Word, Excel, CSV, text, Markdown, and image attachments.
+- **Reads what you send.** PDF, Word, Excel, CSV, text, Markdown, images, and audio attachments.
+- **Talk to it.** Real-time voice calls with lip-synced avatar, plus dictation.
 - **Makes real documents.** DOCX, PDF, XLSX, PPTX, and HTML pages, such as a packing list or a meal plan.
 - **Its own email address.** Forward mail to its AgentMail inbox and it turns it into reminders or drafts. Nothing is sent without your approval.
 - **Approvals, timeline, undo.** Every action is logged. Anything outward-facing waits for an approval card, and approved writes can be undone.
@@ -35,23 +36,21 @@ All model calls pass through `littlemuse/ember_client.py`. Nothing else in the p
 - **Agent loop:** up to 6 tool steps per turn (memory, reminders, tasks, automations, goals, skills, email drafts, documents, file search, web browsing, parallel workers). A zero-cost router answers greetings and simple commands without a model call.
 - **Parallel workers:** `delegate` fans out up to 3 concurrent Ember calls at effort `low`.
 
-## Ember-only by default
+## Connectors
 
-`LITTLEMUSE_EMBER_ONLY` is on by default, so every AI feature runs on Muse Ember. Connectors that would call another AI model are turned off in code, not just unconfigured, and the UI hides voice and dictation.
+These are on when configured (through the Sprites gateway or an API key). Tests use in-memory fakes with no network.
 
-| Connector | Used for | Default |
-|---|---|---|
-| Browserbase | The real browser behind web checks (no AI model; Ember decides every step) | On when configured |
-| AgentMail | The assistant's own inbox and approved sends | On when configured |
-| Box | Importing files | On when configured |
-| Pinecone (integrated embeddings) | Semantic file index | Off (Ember-only) |
-| Exa | Neural web search for Discover | Off (Ember-only) |
-| Vocal Bridge | Voice conversations | Off (Ember-only) |
-| Hugging Face Whisper | Speech-to-text | Off (Ember-only) |
+| Connector | Used for |
+|---|---|
+| Browserbase | The real browser behind web checks; Ember decides every step |
+| AgentMail | The assistant's own inbox and approved sends |
+| Box | Importing files |
+| Pinecone (integrated embeddings) | Semantic file index alongside local BM25 |
+| Exa | Web search for the Discover digest |
+| Vocal Bridge | Real-time voice conversations |
+| Hugging Face Whisper | Dictation and audio attachments |
 
-File search uses local BM25, and Discover builds from local data. Set `LITTLEMUSE_EMBER_ONLY=0` to re-enable the off connectors outside the hackathon. Tests use in-memory fakes with no network.
-
-In production on a Fly.io Sprite, connector and Meta calls go through the Sprites gateway, so no API keys live on the server.
+All reasoning, chat, planning, and writing run on Muse Ember. Set `LITTLEMUSE_EMBER_ONLY=1` to turn off the connectors that use other AI models (Pinecone, Exa, Vocal Bridge, Whisper) and hide voice in the UI.
 
 ## Run locally
 

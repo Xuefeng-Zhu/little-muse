@@ -1,4 +1,4 @@
-"""Ember-only mode (default): connectors backed by other AI models are off."""
+"""Ember-only mode (opt-in): connectors backed by other AI models are off."""
 from __future__ import annotations
 
 import pytest
@@ -8,11 +8,12 @@ from littlemuse import connectors, voice
 
 @pytest.fixture
 def ember_only_on(monkeypatch):
-    monkeypatch.delenv("LITTLEMUSE_EMBER_ONLY", raising=False)  # default on
+    monkeypatch.setenv("LITTLEMUSE_EMBER_ONLY", "1")
 
 
-def test_default_is_on(ember_only_on):
-    assert connectors.ember_only() is True
+def test_default_is_off(monkeypatch):
+    monkeypatch.delenv("LITTLEMUSE_EMBER_ONLY", raising=False)
+    assert connectors.ember_only() is False
 
 
 @pytest.mark.parametrize("val,expected", [("0", False), ("false", False), ("off", False), ("1", True), ("yes", True)])

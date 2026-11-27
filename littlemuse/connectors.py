@@ -86,14 +86,14 @@ def connector_status(env=None, gateway_map=None) -> list:
 
 
 def ember_only() -> bool:
-    """Ember-only mode (default on): every AI feature runs on Muse Ember.
+    """Ember-only mode (opt-in): every AI feature runs on Muse Ember.
 
-    Disables connectors that call other AI models (Pinecone integrated
-    embeddings, Exa neural search, Vocal Bridge voice, Hugging Face Whisper).
-    Set LITTLEMUSE_EMBER_ONLY=0 to re-enable them.
+    When LITTLEMUSE_EMBER_ONLY=1, disables connectors that call other AI
+    models (Pinecone integrated embeddings, Exa neural search, Vocal Bridge
+    voice, Hugging Face Whisper). Off by default.
     """
-    v = (os.environ.get("LITTLEMUSE_EMBER_ONLY", "1") or "1").strip().lower()
-    return v not in ("0", "false", "no", "off")
+    v = (os.environ.get("LITTLEMUSE_EMBER_ONLY", "0") or "0").strip().lower()
+    return v in ("1", "true", "yes", "on")
 
 
 class SemanticIndex:
