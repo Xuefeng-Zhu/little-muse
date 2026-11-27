@@ -245,6 +245,25 @@ class FakeBrowser:
 
 # --- real browser execution (playwright connect_over_cdp) --------------------
 
+
+def _settle(page, max_ms: int = 9000) -> None:
+    """Wait for JS-heavy pages (search results, product grids) to render real content."""
+    try:
+        page.wait_for_load_state("networkidle", timeout=max_ms)
+    except Exception:
+        pass
+    try:
+        prev = -1
+        for _ in range(6):
+            n = len(page.inner_text("body") or "")
+            if n == prev and n > 1500:
+                break
+            prev = n
+            page.wait_for_timeout(700)
+    except Exception:
+        pass
+
+
 def _extract_text(page) -> str:
     try:
         text = page.inner_text("body")
@@ -323,7 +342,7 @@ def execute_real(connect_url: str, steps: list, on_event, *,
                     on_event({"type": "step", "text": f"Opening {_host(url) or url}",
                               "url": url})
                     page.goto(url, wait_until="domcontentloaded", timeout=20000)
-                    page.wait_for_timeout(500)
+                    _settle(page)
                     _shot()
                 elif action == "search":
                     q = str(step.get("query") or "").strip()
@@ -371,7 +390,7 @@ def execute_real(connect_url: str, steps: list, on_event, *,
                             full = urljoin(page.url, target)
                             if _same_host(_host(full), _host(page.url)):
                                 page.goto(full, wait_until="domcontentloaded", timeout=15000)
-                                page.wait_for_timeout(400)
+                                _settle(page)
                                 _shot()
                     except Exception:
                         pass
