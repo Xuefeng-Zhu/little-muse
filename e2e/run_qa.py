@@ -25,7 +25,9 @@ DESKTOP = {"viewport": {"width": 1280, "height": 820}}
 
 SCREENS = [
     ("home", "#/home", re.compile(r"Good (morning|afternoon|evening)", re.I)),
-    ("chat", "#/chat", "Chat"),
+    # Chat shows either the header ("Chat") or the welcome heading depending
+    # on whether history exists — accept both.
+    ("chat", "#/chat", re.compile(r"^(Chat|Hi, I'm.*)$", re.I)),
     ("discover-feed", "#/discover/feed", "Discover"),
     ("discover-ideas", "#/discover/ideas", "Discover"),
     ("goals", "#/goals", "Goals"),
@@ -171,13 +173,23 @@ def api_post(page, base: str, path: str, payload: dict):
         return resp.status, {}
 
 
+def close_drawer(page):
+    """Close the mobile drawer if open (its scrim blocks all other clicks)."""
+    close_btn = page.get_by_test_id("drawer-close")
+    if close_btn.count() and close_btn.is_visible():
+        close_btn.click(timeout=ACTION_TIMEOUT)
+        page.wait_for_timeout(400)
+
+
 def open_status(page, tab=None, timeout=ACTION_TIMEOUT):
     """Open the Status sheet via the header avatar button (always visible).
 
     The sidebar also renders "Open status" buttons but on mobile the sidebar
     is off-canvas, so a naive first-match click times out outside the
     viewport. Prefer the header opener, falling back to visible matches.
+    Closes the drawer first: a leftover open drawer intercepts clicks.
     """
+    close_drawer(page)
     if page.get_by_role("dialog", name="Status").count() == 0:
         header_btn = page.locator("header .agent-header-btn")
         opened = False
@@ -239,7 +251,9 @@ def check_navigation_sidebar_drawer(page, base, vp):
                 btn.wait_for(state="visible", timeout=ACTION_TIMEOUT)
                 assert btn.is_visible(), f"nav {n} missing"
             # Settings lives in the sidebar footer, not the nav list.
-            page.get_by_role("navigation", name="Main navigation").get_by_role(
+            # The <aside> has aria-label "Main navigation" but role
+            # complementary (not navigation) — scope by testid instead.
+            page.get_by_test_id("sidebar").get_by_role(
                 "button", name="Settings", exact=True).wait_for(state="visible", timeout=ACTION_TIMEOUT)
             nav.get_by_role("button", name="Goals", exact=True).click(timeout=ACTION_TIMEOUT)
             page.get_by_role("heading", name="Goals").wait_for(timeout=ACTION_TIMEOUT)
@@ -331,10 +345,14 @@ def check_chat_send_stream_status_avatar(page, base, vp):
         bot.wait_for(state="visible", timeout=ACTION_TIMEOUT)
         txt = bot.inner_text().strip()
         assert len(txt) > 0, "no streamed reply text"
-        # status returns to Idle (header keeps an Idle/idle badge)
-        hdr_status = page.locator("header .agent-status")
-        hdr_status.first.wait_for(timeout=ACTION_TIMEOUT)
-        assert "idle" in (hdr_status.first.inner_text().lower()), "status did not return to Idle"
+        # status returns to Idle (header is display:none on desktop — read
+        # whichever status badge is actually visible)
+        page.wait_for_timeout(400)
+        statuses = page.evaluate("""() => Array.from(
+          document.querySelectorAll('header .agent-status, .side-user-status, .brand-status-sub'))
+          .filter(el => el.offsetParent !== null)
+          .map(el => (el.textContent || '').trim())""")
+        assert statuses and any("idle" in t.lower() for t in statuses), f"status did not return to Idle: {statuses}"
         R.record(vp, "chat.send.stream.status.avatar", True,
                  f"streamed {len(txt)} chars; avatar {before}->thinkingSeen={seen_thinking}->idle",
                  R.shot(page, f"chat-send-{vp}"))
@@ -374,14 +392,15 @@ def check_chat_new_rename_archive(page, base, vp):
         # created chat shows up in the sidebar chat list (scoped: the text
         # also appears as the active chat title)
         sidebar.get_by_text(name).first.wait_for(state="visible", timeout=ACTION_TIMEOUT)
-        # rename via kebab menu (prompt dialog). The kebab button is a
-        # sidebar-only control — scope to the sidebar and pick the visible
-        # one so a hidden desktop/mobile mirror cannot intercept the click.
+        # rename via kebab menu (prompt dialog). The kebab is display:none
+        # until its row is hovered/focused — hover the row first.
         page.on("dialog", lambda d: d.accept(f"{name} renamed"))
+        sidebar.get_by_text(name).first.hover(timeout=ACTION_TIMEOUT)
         sidebar.get_by_role("button", name=f"Chat options for {name}").click(timeout=ACTION_TIMEOUT)
         page.get_by_role("menuitem", name="Rename").click(timeout=ACTION_TIMEOUT)
         sidebar.get_by_text(f"{name} renamed").first.wait_for(state="visible", timeout=ACTION_TIMEOUT)
         page.on("dialog", lambda d: d.accept())
+        sidebar.get_by_text(f"{name} renamed").first.hover(timeout=ACTION_TIMEOUT)
         sidebar.get_by_role("button", name=re.compile(r"Chat options for .*renamed")).click(timeout=ACTION_TIMEOUT)
         page.get_by_role("menuitem", name="Archive").click(timeout=ACTION_TIMEOUT)
         page.wait_for_timeout(800)
@@ -484,6 +503,7 @@ HOME_HEADING = re.compile(r"Good (morning|afternoon|evening)", re.I)
 def check_home_links(page, base, vp):
     try:
         goto_hash(page, base, "#/home", HOME_HEADING)
+        close_drawer(page)
         # All goals / All feed / Budget links navigate (buttons may be hidden
         # when the section is empty — only follow what is rendered)
         if page.get_by_role("button", name="All goals").count():
@@ -531,13 +551,34 @@ def check_reminders(page, base, vp):
         R.record_error(vp, "reminders.nl.create.detail.cancel", e, page)
 
 
+def first_visible(loc):
+    """First visible match of a locator (screens render desktop+mobile trees)."""
+    for i in range(min(loc.count(), 8)):
+        el = loc.nth(i)
+        try:
+            if el.is_visible():
+                return el
+        except Exception:
+            continue
+    return loc.first
+
+
+def close_all_sheets(page):
+    """Dismiss any open sheet (Escape, then its close button)."""
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    btn = page.locator(".sheet-scrim").first
+    if btn.count() and btn.is_visible():
+        btn.click(timeout=ACTION_TIMEOUT)
+        page.wait_for_timeout(300)
+
+
 def check_goals(page, base, vp):
     try:
         goto_hash(page, base, "#/goals", "Goals")
-        # dismiss any leftover dialog from a previous check (its scrim
+        # dismiss any leftover sheet from a previous check (its scrim
         # intercepts pointer events on the "+" button)
-        page.keyboard.press("Escape")
-        page.wait_for_timeout(300)
+        close_all_sheets(page)
         title = f"QA goal {int(time.time())}"
         page.get_by_role("button", name="+", exact=True).click(timeout=ACTION_TIMEOUT)
         new_goal = page.get_by_role("dialog", name="New goal")
@@ -553,13 +594,14 @@ def check_goals(page, base, vp):
         row = page.get_by_text(title).first
         row.click()
         page.wait_for_timeout(600)
-        # milestone + progress inside detail (sheet on mobile, pane on desktop)
+        # milestone + progress inside detail (sheet on mobile, pane on
+        # desktop — both trees are in the DOM, so pick the visible one)
         ms = f"Step {int(time.time())}"
-        page.get_by_label("New milestone").fill(ms)
-        page.get_by_role("button", name="Add", exact=True).first.click()
+        first_visible(page.get_by_label("New milestone")).fill(ms)
+        first_visible(page.get_by_role("button", name="Add", exact=True)).click(timeout=ACTION_TIMEOUT)
         page.wait_for_timeout(1000)
         assert page.get_by_text(ms).count() > 0, "milestone not added"
-        page.get_by_role("checkbox", name=re.compile(r"Complete " + re.escape(ms))).first.click()
+        first_visible(page.get_by_role("checkbox", name=re.compile(r"Complete " + re.escape(ms)))).click(timeout=ACTION_TIMEOUT)
         page.wait_for_timeout(1000)
         assert page.get_by_text(re.compile(r"Progress")).count() > 0
         R.shot(page, f"goals-{vp}")
@@ -624,11 +666,13 @@ def check_feed(page, base, vp):
     try:
         goto_hash(page, base, "#/discover/feed", "Discover")
         page.wait_for_timeout(400)
+        # Bare feed has no Generate button once items exist (it appears as
+        # the EmptyState action when empty) — generate only if offered.
         gen = page.get_by_role("button", name=re.compile(r"Generate digest|↻", re.I)).first
-        gen.wait_for(state="visible", timeout=ACTION_TIMEOUT)
-        gen.scroll_into_view_if_needed(timeout=ACTION_TIMEOUT)
-        gen.click(timeout=ACTION_TIMEOUT)
-        page.wait_for_timeout(2500)
+        if gen.count() and gen.is_visible():
+            gen.scroll_into_view_if_needed(timeout=ACTION_TIMEOUT)
+            gen.click(timeout=ACTION_TIMEOUT)
+            page.wait_for_timeout(2500)
         items = page.locator(".feed-item")
         assert items.count() >= 0
         if items.count():
@@ -771,12 +815,13 @@ def check_memory(page, base, vp):
         st_before, body_before = api(page, base, "/api/inbox")
         n_before = len([a for a in body_before.get("approvals", []) if a.get("status") == "pending"])
         # scope Edit/Save to the status dialog: the chat pane has its own
-        # Edit button that also matches the bare name
-        panel.get_by_role("button", name="Edit", exact=True).click(timeout=ACTION_TIMEOUT)
+        # Edit button that also matches the bare name (and the sheet may
+        # render twice — pick the visible Save)
+        first_visible(panel.get_by_role("button", name="Edit", exact=True)).click(timeout=ACTION_TIMEOUT)
         panel.get_by_label("Edit memory file").click(timeout=ACTION_TIMEOUT)
         page.keyboard.press("End")
         page.keyboard.type(" QA-note")
-        panel.get_by_role("button", name="Save", exact=True).click(timeout=ACTION_TIMEOUT)
+        first_visible(panel.get_by_role("button", name="Save", exact=True)).click(timeout=ACTION_TIMEOUT)
         page.wait_for_timeout(1200)
         st2, body2 = api(page, base, "/api/inbox")
         n_after = len([a for a in body2.get("approvals", []) if a.get("status") == "pending"])
@@ -795,11 +840,25 @@ def check_memory(page, base, vp):
         R.record_error(vp, "memory.search.open.edit.approval", e, page)
 
 
+def open_settings_section(page, name):
+    """Open a settings section: nav button on desktop, scroll on mobile.
+
+    Mobile hides the settings nav (display:none) and stacks all sections,
+    so there is no button to click there.
+    """
+    nav = page.get_by_role("button", name=name, exact=True)
+    if nav.count() and nav.first.is_visible():
+        nav.first.click(timeout=ACTION_TIMEOUT)
+        page.wait_for_timeout(500)
+    else:
+        page.locator(f'.settings-section[data-name="{name}"]').first.scroll_into_view_if_needed(timeout=ACTION_TIMEOUT)
+        page.wait_for_timeout(400)
+
+
 def check_skills(page, base, vp):
     try:
         goto_hash(page, base, "#/settings", "Settings")
-        page.get_by_role("button", name="Skills", exact=True).click(timeout=ACTION_TIMEOUT)
-        page.wait_for_timeout(800)
+        open_settings_section(page, "Skills")
         # open first skill row (scope to the Skills section + visible rows:
         # hidden sections also render .list-row in the DOM)
         sec = page.locator('.settings-section[data-name="Skills"]')
@@ -846,8 +905,7 @@ def check_timeline(page, base, vp):
 def check_settings_avatar(page, base, vp):
     try:
         goto_hash(page, base, "#/settings", "Settings")
-        page.get_by_role("button", name="Little Muse", exact=True).click(timeout=ACTION_TIMEOUT)
-        page.wait_for_timeout(500)
+        open_settings_section(page, "Little Muse")
         page.get_by_role("button", name="Edit avatar").click(timeout=ACTION_TIMEOUT)
         dlg = page.get_by_role("dialog", name=re.compile(r"Choose avatar|Avatar", re.I))
         dlg.wait_for(timeout=ACTION_TIMEOUT)
@@ -886,13 +944,13 @@ def check_settings_avatar(page, base, vp):
 def check_settings_appearance(page, base, vp):
     try:
         goto_hash(page, base, "#/settings", "Settings")
-        page.get_by_role("button", name="Appearance", exact=True).click()
-        page.wait_for_timeout(500)
-        page.get_by_role("tab", name="Light").click()
+        open_settings_section(page, "Appearance")
+        sec = page.locator('.settings-section[data-name="Appearance"]')
+        first_visible(sec.get_by_role("tab", name="Light")).click(timeout=ACTION_TIMEOUT)
         page.wait_for_timeout(600)
         t1 = page.evaluate("() => document.documentElement.getAttribute('data-theme') || 'default'")
         s1 = R.shot(page, f"appearance-light-{vp}")
-        page.get_by_role("tab", name="Dark").click()
+        first_visible(sec.get_by_role("tab", name="Dark")).click(timeout=ACTION_TIMEOUT)
         page.wait_for_timeout(600)
         t2 = page.evaluate("() => document.documentElement.getAttribute('data-theme')")
         s2 = R.shot(page, f"appearance-dark-{vp}")
@@ -905,14 +963,13 @@ def check_settings_appearance(page, base, vp):
 def check_settings_connectors_budget(page, base, vp):
     try:
         goto_hash(page, base, "#/settings", "Settings")
-        page.get_by_role("button", name="Connectors", exact=True).click(timeout=ACTION_TIMEOUT)
-        page.wait_for_timeout(800)
+        open_settings_section(page, "Connectors")
         sec = page.locator('.settings-section[data-name="Connectors"]')
         assert sec.get_by_text("Pinecone").count() > 0, "connectors list missing"
         assert sec.get_by_role("button", name="Refresh connections").is_visible()
         assert sec.get_by_text(re.compile(r"Connected|Off|via Fly gateway", re.I)).count() > 0, "gateway status missing"
         R.shot(page, f"settings-conn-{vp}")
-        page.get_by_role("button", name="Budget", exact=True).click(timeout=ACTION_TIMEOUT)
+        open_settings_section(page, "Budget")
         page.wait_for_timeout(900)
         # Budget section renders <BudgetScreen bare>: the ring carries the
         # accessible name, no PageHeader heading is emitted in bare mode.
@@ -943,8 +1000,8 @@ def check_responsive(page, base, vp):
             })""")
             assert m["sw"] <= m["iw"], f"{key} h-scroll {m['sw']} > {m['iw']}"
             R.shot(page, f"resp-{key}")
-        # tap targets: all visible buttons >=44 on mobile
-        page.get_by_role("navigation", name="Sections").get_by_role("button", name="Home", exact=True).click(timeout=ACTION_TIMEOUT)
+        # tap targets: all visible buttons >=44 on mobile (the sidebar is
+        # off-canvas on mobile — go via the URL, not the hidden nav button)
         goto_hash(page, base, "#/home", HOME_HEADING)
         small = page.evaluate("""() => Array.from(document.querySelectorAll('button, a[href], [role="button"]'))
           .filter(el => el.offsetParent !== null)
