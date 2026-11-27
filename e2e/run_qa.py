@@ -1224,6 +1224,66 @@ def check_browse_card(page, base, vp):
         R.record_error(vp, "browse.card.frames.done", e, page)
 
 
+
+def check_doc_attachment(page, base, vp):
+    """Mock document attachment: file input accepts .txt, chip shows, send works."""
+    try:
+        goto_hash(page, base, "#/chat")
+        fi = page.locator('.chat-composer input[type="file"]')
+        assert fi.count() > 0, "no file input"
+        accept = fi.first.get_attribute("accept") or ""
+        assert ".pdf" in accept and ".docx" in accept and ".xlsx" in accept, f"accept missing docs: {accept}"
+        assert ".mp3" in accept or "audio/" in accept, f"accept missing audio: {accept}"
+        # Upload a small text doc through the API the composer calls, then
+        # simulate composer attach via set_input_files on the hidden input.
+        import base64 as _b64
+        uri = "data:text/plain;base64," + _b64.b64encode(b"QA note: the family picnic is Saturday.").decode()
+        st, out = api_post(page, base, "/api/chat/attachments/document", {"name": "qa-note.txt", "data": uri})
+        assert st == 200 and "picnic" in (out or {}).get("text", ""), f"document endpoint failed: {st} {out}"
+        fi.first.set_input_files([{"name": "qa-note.txt", "mimeType": "text/plain", "buffer": b"QA note: the family picnic is Saturday."}])
+        chip = page.get_by_test_id("composer-doc-chip")
+        chip.wait_for(state="visible", timeout=10000)
+        assert "qa-note.txt" in (chip.inner_text() or "")
+        page.get_by_test_id("chat-input").fill("What is the picnic plan in the attached note?")
+        page.get_by_test_id("composer-send").click()
+        page.wait_for_timeout(3500)
+        user = page.locator(".msg.user").last
+        txt = user.inner_text() if user.count() else ""
+        assert "qa-note.txt" in txt, f"user bubble missing file chip: {txt!r}"
+        R.record(vp, "chat.document.attach", True, "document attached, chip shown in bubble, send OK",
+                 R.shot(page, f"doc-{vp}"))
+    except Exception as e:
+        R.record_error(vp, "chat.document.attach", e, page)
+
+
+def check_dictation_setting(page, base, vp):
+    """Dictation engine setting: Auto/Browser/Whisper switcher persists."""
+    try:
+        goto_hash(page, base, "#/settings", "Settings")
+        open_settings_section(page, "Voice")
+        sel = page.get_by_test_id("dictation-engine")
+        sel.wait_for(state="visible", timeout=10000)
+        assert "Auto" in (sel.inner_text() or "") and "Whisper" in (sel.inner_text() or "")
+        # Persist via API (same control the SegmentedControl writes).
+        resp = page.request.put(
+            f"{base}/api/user-settings",
+            data=json.dumps({"dictation_engine": "whisper"}),
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status == 200, f"user-settings put failed: {resp.status}"
+        st, cfg = api(page, base, "/api/user-settings")
+        assert (cfg or {}).get("dictation_engine") == "whisper", f"not persisted: {cfg}"
+        st2, status = api(page, base, "/api/dictation/status")
+        assert st2 == 200 and isinstance((status or {}).get("whisper_available"), bool)
+        page.request.put(f"{base}/api/user-settings",
+                         data=json.dumps({"dictation_engine": "auto"}),
+                         headers={"Content-Type": "application/json"})
+        R.record(vp, "settings.dictation.engine", True, "Auto/Browser/Whisper shown; persists via API",
+                 R.shot(page, f"dictation-{vp}"))
+    except Exception as e:
+        R.record_error(vp, "settings.dictation.engine", e, page)
+
+
 def check_voice_demo(page, base, vp):
     """Mock demo call: sheet opens, avatar alternates talk/thinking, captions show."""
     try:
@@ -1304,6 +1364,7 @@ CHECKS = [
     check_reminders, check_goals, check_ideas, check_feed, check_library, check_inbox,
     check_memory, check_skills, check_timeline, check_settings_avatar, check_settings_appearance,
     check_settings_connectors_budget, check_responsive, check_browse_card,
+    check_doc_attachment, check_dictation_setting,
     check_voice_demo,
 ]
 

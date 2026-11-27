@@ -43,6 +43,12 @@ export function ChatScreen() {
   });
   const [pendingImage, setPendingImage] = React.useState<string | null>(null);
   const [pendingName, setPendingName] = React.useState('');
+  const [pendingDoc, setPendingDoc] = React.useState<{ name: string; text: string } | null>(null);
+  const [pendingAudio, setPendingAudio] = React.useState<{ name: string; text: string } | null>(null);
+  const [dictationEngine, setDictationEngine] = React.useState('auto');
+  const [whisperAvailable, setWhisperAvailable] = React.useState(false);
+  const recorderRef = React.useRef<{ stop: () => void; start: () => void } | null>(null);
+  const spaceHeldRef = React.useRef(false);
   const [sending, setSending] = React.useState(false);
   const [listening, setListening] = React.useState(false);
   const [browseJobId, setBrowseJobId] = React.useState<string | null>(null);
@@ -79,6 +85,10 @@ export function ChatScreen() {
   React.useEffect(() => { if (currentChatId != null) void loadMessages(currentChatId); else setMessages([]); void loadApprovals(); }, [currentChatId, loadMessages, loadApprovals]);
 
   React.useEffect(() => { if (currentChatId != null) void loadVoiceCalls(currentChatId); else setVoiceCalls([]); }, [currentChatId, loadVoiceCalls]);
+  React.useEffect(() => {
+    void api.getUserSettings().then((u) => setDictationEngine(u.dictation_engine || 'auto')).catch(() => undefined);
+    void api.getDictationStatus().then((d) => setWhisperAvailable(!!d.whisper_available)).catch(() => undefined);
+  }, []);
 
   const openVoice = async () => {
     if (currentChatId == null) {
@@ -99,19 +109,21 @@ export function ChatScreen() {
 
   const send = async (preset?: string) => {
     const message = (preset ?? input).trim();
-    if ((!message && !pendingImage) || sending) return;
+    if ((!message && !pendingImage && !pendingDoc && !pendingAudio) || sending) return;
     if (currentChatId == null) { try { const c = await api.createChat('Untitled chat'); setCurrentChatId(c.id); } catch { setMessages((m) => [...m, { id: `e${Date.now()}`, who: 'bot', text: 'Create a chat first.', receipt: null, ts: Date.now() / 1000 }]); return; } }
     const chatId = useAppStore.getState().currentChatId ?? currentChatId;
     if (chatId == null) return;
     if (preset == null) setInput('');
     setSending(true);
     setStreaming(true, 'thinking');
-    setMessages((m) => [...m, { id: `u${Date.now()}`, who: 'user', text: message + (pendingImage ? ' + image' : ''), receipt: null, ts: Date.now() / 1000 }]);
+    const docText = pendingDoc?.text ?? null;
+    const chip = (pendingImage ? ' + image' : '') + (pendingDoc ? ` + ${pendingDoc.name}` : '') + (pendingAudio ? ` + ${pendingAudio.name}` : '');
+    setMessages((m) => [...m, { id: `u${Date.now()}`, who: 'user', text: message + chip, receipt: null, ts: Date.now() / 1000 }]);
     setWorkers([]); setThinking(''); setReceipt(null); setStreamBubble('');
     setBrowseJobId(null);
     setShowTyping(true); setShowThinking(false);
     const image = pendingImage;
-    setPendingImage(null); setPendingName('');
+    setPendingImage(null); setPendingName(''); setPendingDoc(null); setPendingAudio(null);
     const acc = new StreamAccumulator();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -122,7 +134,7 @@ export function ChatScreen() {
         else if (evt.type === 'worker') { setStreaming(true, 'working'); acc.handle(evt); const s = acc.snapshot(); setWorkers(s.workers); if (s.browseJobId) setBrowseJobId(s.browseJobId); }
         else if (evt.type === 'error') { acc.handle(evt); const s = acc.snapshot(); setStreamBubble(s.bubble); setShowTyping(false); }
         else if (evt.type === 'done') { acc.handle(evt); triggerHappy(); const s = acc.snapshot(); setReceipt(s.receipt); if (s.browseJobId) setBrowseJobId(s.browseJobId); }
-      }, controller.signal);
+      }, controller.signal, docText);
       acc.finalize();
       const snap = acc.snapshot();
       if (snap.receipt) setReceipt(snap.receipt);
@@ -140,15 +152,107 @@ export function ChatScreen() {
     }
   };
 
+  const DOCUMENT_EXT = /\.(pdf|docx|xlsx|csv|txt|md)$/i;
+  const AUDIO_EXT = /\.(m4a|mp3|wav|webm)$/i;
+
   const attach = (f: File | undefined) => {
     if (!f) return;
-    const r = new FileReader();
-    r.onload = () => { setPendingImage(String(r.result)); setPendingName(f.name); };
-    r.readAsDataURL(f);
+    const isAudio = AUDIO_EXT.test(f.name) || f.type.startsWith('audio/');
+    const isDoc = DOCUMENT_EXT.test(f.name);
+    const isImage = f.type.startsWith('image/');
+    if (isAudio) {
+      void api.transcribeAudio(f).then((r) => {
+        if (r.error || !r.text) { pushToast(r.error || 'Could not transcribe that audio.'); return; }
+        setInput(r.text);
+        setPendingAudio({ name: f.name, text: r.text });
+        pushToast('Audio transcribed.');
+      });
+      return;
+    }
+    if (isDoc) {
+      const r = new FileReader();
+      r.onload = () => {
+        void api.extractDocument(f.name, String(r.result)).then((res) => {
+          if (res.error || !res.text) { pushToast(res.error || 'Could not read that file.'); return; }
+          setPendingDoc({ name: f.name, text: res.text });
+          pushToast(`Attached ${f.name}.`);
+        });
+      };
+      r.readAsDataURL(f);
+      return;
+    }
+    if (isImage) {
+      const r = new FileReader();
+      r.onload = () => { setPendingImage(String(r.result)); setPendingName(f.name); };
+      r.readAsDataURL(f);
+      return;
+    }
+    pushToast('That file type is not supported. Use an image, document, or audio file.');
   };
 
+  const useWhisper = dictationEngine === 'whisper' || (dictationEngine === 'auto' && whisperAvailable);
+  const DICTATION_MAX_SEC = 60;
+
+  const startWhisperDictation = async () => {
+    if (listening) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = ['audio/webm;codecs=opus', 'audio/webm'].find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } }) || '';
+      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      const timer = window.setTimeout(() => { try { rec.stop(); } catch { /* noop */ } }, DICTATION_MAX_SEC * 1000);
+      rec.onstop = () => {
+        window.clearTimeout(timer);
+        stream.getTracks().forEach((t) => t.stop());
+        setListening(false);
+        recorderRef.current = null;
+        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        const file = new File([blob], 'dictation.webm', { type: blob.type || 'audio/webm' });
+        void api.transcribeAudio(file).then((r) => {
+          if (r.error || !r.text) { pushToast(r.error || 'Could not transcribe dictation.'); return; }
+          setInput((prev) => (prev ? prev + ' ' : '') + r.text);
+        });
+      };
+      recorderRef.current = { start: () => rec.start(), stop: () => { try { rec.stop(); } catch { /* noop */ } } };
+      setListening(true);
+      rec.start();
+    } catch {
+      pushToast('Microphone access was denied.');
+      setListening(false);
+    }
+  };
+
+  const stopDictation = () => {
+    recorderRef.current?.stop();
+    setListening(false);
+  };
+
+  // Hold-to-talk on desktop: Space in an empty composer starts Whisper dictation.
+  React.useEffect(() => {
+    const inputEl = document.getElementById('chat-input') as HTMLInputElement | null;
+    if (!inputEl) return;
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || spaceHeldRef.current) return;
+      if (document.activeElement !== inputEl || inputEl.value.trim()) return;
+      if (!useWhisper) return;
+      e.preventDefault();
+      spaceHeldRef.current = true;
+      void startWhisperDictation();
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || !spaceHeldRef.current) return;
+      spaceHeldRef.current = false;
+      stopDictation();
+    };
+    inputEl.addEventListener('keydown', down);
+    inputEl.addEventListener('keyup', up);
+    return () => { inputEl.removeEventListener('keydown', down); inputEl.removeEventListener('keyup', up); };
+  });
+
   const toggleMic = () => {
-    if (listening) { setListening(false); return; }
+    if (listening) { stopDictation(); return; }
+    if (useWhisper) { void startWhisperDictation(); return; }
     const SR = (window as unknown as Record<string, unknown>).SpeechRecognition ?? (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
     if (!SR) { window.alert('Voice dictation is not supported in this browser — type instead.'); return; }
     const Ctor = SR as new () => { lang: string; continuous: boolean; interimResults: boolean; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; start: () => void; stop: () => void };
@@ -256,13 +360,15 @@ export function ChatScreen() {
         <footer className="chat-footer">
           {showScrollBtn && <button className="scroll-bottom" aria-label="Scroll to bottom" title="Scroll to bottom" onClick={scroll}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>}
           {pendingName && <div className="composer-note">Attached: {pendingName} (will be downscaled before sending).</div>}
+          {pendingDoc && <div className="composer-note" data-testid="composer-doc-chip">📄 {pendingDoc.name} <button type="button" aria-label="Remove attachment" onClick={() => setPendingDoc(null)}>×</button></div>}
+          {pendingAudio && <div className="composer-note" data-testid="composer-audio-chip">🎙 {pendingAudio.name} <button type="button" aria-label="Remove attachment" onClick={() => setPendingAudio(null)}>×</button></div>}
           <div className="chat-composer" role="form" aria-label="Message composer" data-testid="chat-composer">
-            <button className="icon-btn composer-btn" data-testid="composer-attach" title="Attach an image (auto-downscaled)" aria-label="Attach image" onClick={() => fileRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+            <button className="icon-btn composer-btn" data-testid="composer-attach" title="Attach an image, document, or audio file" aria-label="Attach image, document, or audio" onClick={() => fileRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
             <input id="chat-input" data-testid="chat-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message Little Muse…" aria-label="Chat message" autoComplete="off" enterKeyHint="send" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }} />
-            <button className="icon-btn composer-btn" data-testid="composer-mic" title="Voice dictation (browser speech — free)" aria-label="Voice dictation" onClick={toggleMic} style={listening ? { color: 'var(--red)' } : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
+            <button className="icon-btn composer-btn" data-testid="composer-mic" title="Voice dictation (Whisper when connected, else browser speech)" aria-label="Voice dictation" onClick={toggleMic} style={listening ? { color: 'var(--red)' } : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
             <button className="icon-btn composer-btn" data-testid="composer-talk" title="Talk (real-time voice)" aria-label="Talk (real-time voice)" onClick={() => void openVoice()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2m3-6v12m3-15v18m3-15v12m3-9v6" /></svg></button>
             <button className={`send-btn${input.trim() ? ' has-text' : ''}`} data-testid="composer-send" aria-label="Send message" title="Send message" disabled={sending} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
-            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => attach(e.target.files?.[0])} />
+            <input ref={fileRef} type="file" accept="image/*,.pdf,.docx,.xlsx,.csv,.txt,.md,audio/mpeg,audio/wav,audio/webm,audio/mp4,.m4a,.mp3" hidden onChange={(e) => attach(e.target.files?.[0])} />
           </div>
         </footer>
       </div>

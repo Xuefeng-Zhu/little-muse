@@ -18,7 +18,7 @@ export type ScheduleItem = { id: number; kind: string; title: string; status: st
 export type Approval = { id: number; kind: string; title: string; status: string; payload: Record<string, unknown>; note?: string };
 export type EmailItem = { subject?: string; from_addr?: string; ts?: number; body?: string };
 export type Connector = { name: string; enabled: boolean; key_env: string; key_present: boolean; via_gateway: boolean; gateway_base_url: string | null; connected_via: string | null };
-export type UserSettings = { browse_enabled: boolean | null; browse_effective: boolean; browse_discovered: boolean; approval_policy: Record<string, string>; agentmail_inbox_id: string | null; agentmail_email: string | null; agentmail_display_name: string | null; voice_max_call_seconds: number; voice_auto_end: boolean };
+export type UserSettings = { browse_enabled: boolean | null; browse_effective: boolean; browse_discovered: boolean; approval_policy: Record<string, string>; agentmail_inbox_id: string | null; agentmail_email: string | null; agentmail_display_name: string | null; voice_max_call_seconds: number; voice_auto_end: boolean; dictation_engine?: string; whisper_available?: boolean };
 export type BrowseJob = { id: string; goal: string; status: string; current_step: string; current_url: string; last_frame: string; summary: string; error: string };
 export type AgentmailSettings = { configured: boolean; inbox_id: string | null; email: string | null; display_name: string | null; inboxes: { inbox_id?: string; id?: string; email?: string; display_name?: string }[] };
 export type LedgerCall = { ts_iso: string; feature: string; cost_usd: number; status: string };
@@ -50,7 +50,13 @@ export function put<T>(path: string, body?: unknown): Promise<T> {
 export const getBudget = () => api<Budget>('/api/budget');
 export const getHealth = () => api<Health>('/api/health');
 export const getStatus = () => api<AgentStatus>('/api/status');
-export const postChat = (message: string, image?: string | null) => post<ChatResult>('/api/chat', { message, image: image ?? null });
+export const postChat = (message: string, image?: string | null, context?: string | null) => post<ChatResult>('/api/chat', { message, image: image ?? null, context: context ?? null });
+export const extractDocument = (name: string, data: string) => post<{ name: string; text: string; error?: string }>('/api/chat/attachments/document', { name, data });
+export async function transcribeAudio(file: File): Promise<{ text: string; error?: string; available?: boolean }> {
+  const form = new FormData(); form.append('file', file);
+  return api<{ text: string; error?: string; available?: boolean }>('/api/dictation/transcribe', { method: 'POST', body: form });
+}
+export const getDictationStatus = () => api<{ whisper_available: boolean }>('/api/dictation/status');
 // -- chats --
 export const listChats = () => api<{ chats: ChatMeta[] }>('/api/chats');
 export const createChat = (name: string) => post<ChatMeta>('/api/chats', { name });
@@ -58,7 +64,7 @@ export const getChat = (id: number) => api<{ chat: ChatMeta; messages: ChatMessa
 export const renameChat = (id: number, name: string) => post<ChatMeta>(`/api/chats/${id}/rename`, { name });
 export const archiveChat = (id: number) => post<ChatMeta>(`/api/chats/${id}/archive`);
 export const unarchiveChat = (id: number) => post<ChatMeta>(`/api/chats/${id}/unarchive`);
-export const postChatMessage = (id: number, message: string, image?: string | null) => post<ChatResult>(`/api/chats/${id}/messages`, { message, image: image ?? null });
+export const postChatMessage = (id: number, message: string, image?: string | null, context?: string | null) => post<ChatResult>(`/api/chats/${id}/messages`, { message, image: image ?? null, context: context ?? null });
 // -- profile / avatar --
 export const getAvatarProfile = () => api<AvatarProfile>('/api/profile/avatar');
 export const updateAvatar = (body: Partial<AvatarProfile>) => put<AvatarProfile>('/api/profile/avatar', body);
@@ -147,7 +153,7 @@ export const getLedger = (limit = 50) => api<{ calls: LedgerCall[] }>(`/api/ledg
 export const resetBudget = () => post<{ ok: boolean }>('/api/budget/reset');
 // -- user settings / browse / agentmail --
 export const getUserSettings = () => api<UserSettings>('/api/user-settings');
-export const putUserSettings = (body: { browse_enabled?: boolean | null; approval_policy?: Record<string, string>; voice_max_call_seconds?: number; voice_auto_end?: boolean }) => put<UserSettings>('/api/user-settings', body);
+export const putUserSettings = (body: { browse_enabled?: boolean | null; approval_policy?: Record<string, string>; voice_max_call_seconds?: number; voice_auto_end?: boolean; dictation_engine?: string }) => put<UserSettings>('/api/user-settings', body);
 export const browseStart = (goal: string, start_url?: string | null) => post<{ job_id: string; status: string }>('/api/browse/start', { goal, start_url: start_url ?? null });
 export const browseGet = (jobId: string) => api<BrowseJob>(`/api/browse/${jobId}`);
 export const agentmailSettings = () => api<AgentmailSettings>('/api/agentmail/settings');
@@ -181,11 +187,11 @@ export type SseEvent =
 
 export async function streamChat(
   chatId: number, message: string, image: string | null,
-  onEvent: (evt: SseEvent) => void, signal?: AbortSignal,
+  onEvent: (evt: SseEvent) => void, signal?: AbortSignal, context?: string | null,
 ): Promise<void> {
   const res = await fetch(`/api/chats/${chatId}/stream`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, image: image ?? null }), signal,
+    body: JSON.stringify({ message, image: image ?? null, context: context ?? null }), signal,
   });
   if (!res.body) throw new Error('No response body');
   const reader = res.body.getReader();

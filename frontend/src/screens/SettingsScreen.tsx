@@ -12,6 +12,7 @@ const CONN_META: Record<string, { label: string; sub: string; mono: string }> = 
   exa: { label: 'Exa', sub: 'Web search', mono: 'E' },
   browserbase: { label: 'Browserbase', sub: 'Hosted browser', mono: 'B' },
   'vocal-bridge': { label: 'Vocal Bridge', sub: 'Voice', mono: 'V' },
+  huggingface: { label: 'Hugging Face', sub: 'Whisper dictation', mono: 'H' },
   agentmail: { label: 'AgentMail', sub: 'Email', mono: 'A' },
 };
 
@@ -230,8 +231,9 @@ export function SettingsScreen() {
 
 function VoiceSettings({ settings, onChange }: {
   settings: api.UserSettings | null;
-  onChange: (patch: { voice_max_call_seconds?: number; voice_auto_end?: boolean }) => Promise<void>;
+  onChange: (patch: { voice_max_call_seconds?: number; voice_auto_end?: boolean; dictation_engine?: string }) => Promise<void>;
 }) {
+  const dictation = settings?.dictation_engine || 'auto';
   const [maxSeconds, setMaxSeconds] = React.useState<number>(Number(settings?.voice_max_call_seconds) || 600);
   const autoEnd = settings?.voice_auto_end !== false;
   React.useEffect(() => { setMaxSeconds(Number(settings?.voice_max_call_seconds) || 600); }, [settings?.voice_max_call_seconds]);
@@ -254,6 +256,17 @@ function VoiceSettings({ settings, onChange }: {
         <input type="checkbox" aria-label="Auto-end voice calls" checked={autoEnd}
           onChange={(e) => void onChange({ voice_auto_end: e.target.checked })} />
       </label>
+      <div className="browse-toggle" data-testid="dictation-engine">
+        <span className="list-main">
+          <span className="list-title">Dictation engine</span>
+          <span className="list-sub">{settings?.whisper_available ? 'Whisper connected' : 'Whisper not connected — browser speech will be used'}</span>
+        </span>
+        <SegmentedControl small label="Dictation engine" value={dictation} onChange={(v) => void onChange({ dictation_engine: v })} options={[
+          { value: 'auto', label: 'Auto' },
+          { value: 'browser', label: 'Browser' },
+          { value: 'whisper', label: 'Whisper' },
+        ]} />
+      </div>
     </div>
   );
 }
