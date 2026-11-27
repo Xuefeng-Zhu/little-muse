@@ -20,8 +20,8 @@ from urllib.parse import urljoin
 
 VENDOR_AXE = Path(__file__).resolve().parent / "vendor" / "axe.min.js"
 
-MOBILE = {"width": 390, "height": 844, "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
-DESKTOP = {"width": 1280, "height": 820}
+MOBILE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
+DESKTOP = {"viewport": {"width": 1280, "height": 820}}
 
 SCREENS = [
     ("home", "#/home", "Home"),
