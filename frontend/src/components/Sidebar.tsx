@@ -147,9 +147,9 @@ export function Sidebar({ route, onNavigate }: { route: NavRoute; onNavigate: (r
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
       </button>
       {drawerOpen && <button type="button" className="drawer-scrim" aria-label="Close menu" onClick={() => setDrawer(false)} />}
-      <aside id="sidebar" ref={drawerRef} className={`sidebar${drawerOpen ? ' open' : ''}`} aria-label="Main navigation" {...(drawerOpen ? { role: 'dialog', 'aria-modal': true } : {})} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <aside id="sidebar" data-testid="sidebar" ref={drawerRef} className={`sidebar${drawerOpen ? ' open' : ''}`} aria-label="Main navigation" {...(drawerOpen ? { role: 'dialog', 'aria-modal': true } : {})} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <div className="brand"><Avatar size="sm" /><span className="brand-name">{profile.name}</span></div>
-        <button ref={closeBtnRef} className="drawer-close" aria-label="Close menu" title="Close menu" onClick={() => setDrawer(false)}>
+        <button ref={closeBtnRef} className="drawer-close" data-testid="drawer-close" aria-label="Close menu" title="Close menu" onClick={() => setDrawer(false)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </button>
         <button className="brand-status" aria-haspopup="dialog" aria-label="Open status panel" onClick={() => { setStatusOpen(true); setDrawer(false); }}>

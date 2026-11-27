@@ -58,9 +58,9 @@ export function IdeasScreen({ bare = false }: { bare?: boolean }) {
     <>
       {!bare && <PageHeader title="Ideas" subtitle="Suggestions based on what I know" actionLabel="+" onAction={() => setCreateOpen(true)} />}
 
-      <div className="ideas-wrap">
+      <div className="ideas-wrap" data-testid="ideas-wrap">
       <SectionLabel>You can…</SectionLabel>
-      <div className="ideas-car" role="list" aria-label="Suggested starters">
+      <div className="ideas-car" data-testid="ideas-grid" role="list" aria-label="Suggested starters">
         {HEROES.map((h) => (
           <div key={h.title} className="idea-hero idea-hero-fixed" role="listitem">
             <span className="idea-emoji" aria-hidden="true">{h.emoji}</span>

@@ -160,9 +160,9 @@ export function ChatScreen() {
   const showWelcome = !loading && messages.length === 0 && streamBubble == null && approvals.length === 0;
   const showApprovalsOnly = !loading && messages.length === 0 && streamBubble == null && approvals.length > 0;
   return (
-    <section className="chat-tab" aria-label="Chat">
+    <section className="chat-tab" aria-label="Chat" data-testid="chat-screen">
       {!showWelcome && <h1 className="visually-hidden">Chat</h1>}
-      <header className="chat-head">
+      <header className="chat-head" data-testid="chat-header">
         <h1>Chat</h1>
         <span className="chat-head-sub">Ask, remind, plan</span>
         <span className="chat-head-spacer" />
@@ -170,8 +170,8 @@ export function ChatScreen() {
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></svg>
         </button>
       </header>
-      <div className="chat-layout">
-      <div className="chat-wrap">
+      <div className="chat-layout" data-testid="chat-layout">
+      <div className="chat-wrap" data-testid="chat-wrap">
         <div className="chat-scroll" ref={scrollRef}>
           <div className="chat-log" role="log" aria-label="Chat messages" aria-live="polite" aria-relevant="additions">
             {loading && <div className="small"><span className="spinner" /> Loading…</div>}
@@ -198,8 +198,8 @@ export function ChatScreen() {
             )}
             {showTyping && streamBubble == null && <div className="msg bot"><span className="typing-dots" aria-hidden="true"><span /><span /><span /></span></div>}
             {showWelcome && (
-              <div className="welcome">
-                <span className="welcome-avatar"><Avatar size="lg" /></span>
+              <div className="welcome" data-testid="chat-welcome">
+                <span className="welcome-avatar" data-testid="welcome-avatar"><Avatar size="lg" /></span>
                 <h1>{`Hi, I'm ${profile.name}`}</h1>
                 <p className="welcome-sub">Your household sidekick — ask about Mia, daycare, meals, or anything at home.</p>
                 <div className="suggest-chips">
@@ -215,11 +215,11 @@ export function ChatScreen() {
         <footer className="chat-footer">
           {showScrollBtn && <button className="scroll-bottom" aria-label="Scroll to bottom" title="Scroll to bottom" onClick={scroll}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>}
           {pendingName && <div className="composer-note">Attached: {pendingName} (will be downscaled before sending).</div>}
-          <div className="chat-composer" role="form" aria-label="Message composer">
-            <button className="icon-btn composer-btn" title="Attach an image (auto-downscaled)" aria-label="Attach image" onClick={() => fileRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
-            <input id="chat-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message Little Muse…" aria-label="Chat message" autoComplete="off" enterKeyHint="send" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }} />
-            <button className="icon-btn composer-btn" title="Voice dictation (browser speech — free)" aria-label="Voice dictation" onClick={toggleMic} style={listening ? { color: 'var(--red)' } : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
-            <button className={`send-btn${input.trim() ? ' has-text' : ''}`} aria-label="Send message" title="Send message" disabled={sending} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
+          <div className="chat-composer" role="form" aria-label="Message composer" data-testid="chat-composer">
+            <button className="icon-btn composer-btn" data-testid="composer-attach" title="Attach an image (auto-downscaled)" aria-label="Attach image" onClick={() => fileRef.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+            <input id="chat-input" data-testid="chat-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message Little Muse…" aria-label="Chat message" autoComplete="off" enterKeyHint="send" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send(); }} />
+            <button className="icon-btn composer-btn" data-testid="composer-mic" title="Voice dictation (browser speech — free)" aria-label="Voice dictation" onClick={toggleMic} style={listening ? { color: 'var(--red)' } : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
+            <button className={`send-btn${input.trim() ? ' has-text' : ''}`} data-testid="composer-send" aria-label="Send message" title="Send message" disabled={sending} onClick={() => void send()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg></button>
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => attach(e.target.files?.[0])} />
           </div>
         </footer>

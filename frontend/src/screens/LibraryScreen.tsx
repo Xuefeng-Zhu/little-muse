@@ -123,16 +123,7 @@ export function LibraryScreen() {
       {loading && !arts.length && !files.length ? <Skeleton lines={3} /> : (
         tab === 'artifacts' ? (
           !arts.length ? (
-            <ListGroup><div style={{ padding: 4 }}>
-              <div className="lib-empty-small">No artifacts yet. Try one:</div>
-              <div className="lib-examples" aria-label="Example artifacts">
-                {EXAMPLES.map((ex) => (
-                  <button key={ex.title} type="button" className="lib-example-btn" onClick={() => {
-                    setFormTitle(ex.title); setFormKind(ex.kind); setFormPrompt(ex.prompt); setCreateOpen(true);
-                  }}>{ex.title}</button>
-                ))}
-              </div>
-            </div></ListGroup>
+            <ListGroup><div style={{ padding: 4 }}><div className="lib-empty-small" data-testid="lib-list-empty">No artifacts yet.</div></div></ListGroup>
           ) : (
             <ListGroup>
               {arts.map((a) => {
@@ -180,7 +171,7 @@ export function LibraryScreen() {
     <div>
       <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>No artifacts yet</h2>
       <p className="small">Generate one of these to get started.</p>
-      <div className="lib-detail-examples" style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+      <div className="lib-detail-examples" data-testid="lib-detail-examples" style={{ display: 'grid', gap: 8, marginTop: 12 }}>
         {EXAMPLES.map((ex) => (
           <button key={ex.title} type="button" className="list-row" onClick={() => { setFormTitle(ex.title); setFormKind(ex.kind); setFormPrompt(ex.prompt); setCreateOpen(true); }} style={{ textAlign: 'left' }}>
             <span className="list-main"><span className="list-title">{ex.title}</span><span className="list-sub">{ex.kind.toUpperCase()}</span></span>

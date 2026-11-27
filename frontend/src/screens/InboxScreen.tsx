@@ -180,7 +180,7 @@ function EmailBody({ email, onDraft, onRemind, onAsk, onClose }: { email: Email;
       {onClose && <SheetHeader title="Message" onClose={onClose} />}
       <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 4px' }}>{email.subject || '(no subject)'}</h2>
       <p className="small">{email.from_addr || ''}{email.ts ? ` · ${new Date(email.ts * 1000).toLocaleString()}` : ''}</p>
-      <pre style={{ marginTop: 12, whiteSpace: 'pre-wrap', fontSize: 15, lineHeight: 1.5 }}>{email.body || '(empty body)'}</pre>
+      <div className="email-body" data-testid="email-body">{email.body || '(empty body)'}</div>
       <div className="actions" style={{ marginTop: 16 }}>
         <button className="go go-sm" onClick={onDraft}>Draft reply</button>
         <button className="secondary" onClick={onRemind}>Remind me</button>

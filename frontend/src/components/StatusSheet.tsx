@@ -328,7 +328,7 @@ function InboxPanel() {
           </button>
           {detail === e && (
             <div className="conn-detail">
-              <pre style={{ whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.5 }}>{e.body || '(empty body)'}</pre>
+              <div className="email-body" data-testid="email-body" style={{ fontSize: 14 }}>{e.body || '(empty body)'}</div>
               <div className="actions">
                 <button className="go go-sm" onClick={() => draftReply(e)}>Draft reply</button>
                 <button className="secondary" onClick={() => void remind(e)}>Remind me</button>

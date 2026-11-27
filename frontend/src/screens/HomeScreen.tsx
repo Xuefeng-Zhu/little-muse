@@ -92,9 +92,9 @@ export function HomeScreen() {
         </div>
         <div className="page-head-actions"><Avatar size="sm" /></div>
       </div>
-      {briefingText && <p className="briefing-line">{briefingText}</p>}
+      {briefingText && <p className="briefing-line" data-testid="home-briefing">{briefingText}</p>}
 
-      <div className="home-dash">
+      <div className="home-dash" data-testid="home-dash">
         <div className="home-main">
           {todayRows.length > 0 && (
             <section className="home-today" aria-label="Today">
@@ -143,17 +143,17 @@ export function HomeScreen() {
           )}
         </div>
 
-        <div className="home-side">
-          <section className="card home-ava-card" aria-label="Little Muse">
+        <div className="home-side" data-testid="home-side">
+          <section className="card home-ava-card" aria-label="Little Muse" data-testid="home-agent-card">
             <Avatar size="sm" />
             <span className="agent-text">
               <span className="agent-name">Little Muse</span>
               <span className="agent-status"><span className={`status-dot${status.working ? ' working' : ''}`} aria-hidden="true" /><span>{status.text}</span></span>
             </span>
           </section>
-          <form className="home-ask" onSubmit={(e) => { e.preventDefault(); askChat(); }}>
+          <form className="home-ask" data-testid="home-ask" onSubmit={(e) => { e.preventDefault(); askChat(); }}>
             <input type="text" placeholder="Ask Little Muse…" aria-label="Ask Little Muse" value={ask} onChange={(e) => setAsk(e.target.value)} />
-            <button type="submit" className="go" disabled={!ask.trim()}>Ask</button>
+            <button type="submit" className="go home-ask-send" data-testid="home-ask-send" disabled={!ask.trim()}>Ask</button>
           </form>
 
           {pending > 0 && (
@@ -177,7 +177,7 @@ export function HomeScreen() {
                 title={`${fmtMoney(b.spent)} of ${fmtMoney(cap)}`}
                 subtitle={`${Number(b.cache_hit_pct || 0).toFixed(0)}% cached`}
                 trailing={
-                  <span className="budget-ring-sm" role="img" aria-label={`Budget ${pct.toFixed(0)}% used`}>
+                  <span className="budget-ring-sm" data-testid="home-budget-ring" role="img" aria-label={`Budget ${pct.toFixed(0)}% used`}>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle className="ring-bg" cx="12" cy="12" r="9" /><circle className="ring-fg" cx="12" cy="12" r="9" strokeDasharray="56.55" strokeDashoffset={String(56.55 * (1 - pct / 100))} /></svg>
                   </span>
                 }
