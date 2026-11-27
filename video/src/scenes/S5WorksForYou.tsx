@@ -7,7 +7,7 @@ import {HEADLINE, INK} from "../theme";
 const SHOTS = ["shots/m-status-activity.png", "shots/m-status-approvals.png", "shots/m-status-connectors.png"];
 const CALLOUTS = [
   {text: "Scheduled tasks, handled", at: 60},
-  {text: "Nothing sends without your OK", at: 220},
+  {text: "Reads the family inbox, asks before it sends", at: 220},
   {text: "Box · Pinecone · Exa · AgentMail · Browserbase · Vocal Bridge", at: 370},
 ];
 

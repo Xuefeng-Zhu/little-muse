@@ -12,7 +12,7 @@ libs live under `/workspace/tools/`):
 cd /workspace/projects/64db5141-b657-4500-8100-1fb6c8149f8f/little-muse/video
 export LD_LIBRARY_PATH=$(find /workspace/tools/chromelibs -name "*.so*" -printf "%h\n" | sort -u | tr '\n' ':')
 npx remotion render LittleMuseDemo out/little-muse-demo.mp4 \
-  --codec=h264 --crf=18 --concurrency=6 --gl=swangle \
+  --codec=h264 --crf=18 --concurrency=2 --gl=swangle \
   --browser-executable=/workspace/tools/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux-arm64/chrome-headless-shell
 ```
 

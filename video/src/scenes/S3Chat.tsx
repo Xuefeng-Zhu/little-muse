@@ -6,8 +6,8 @@ import {BLUE, BODY, HEADLINE, INK} from "../theme";
 
 const CALLOUTS = [
   {text: "Remembers what matters", at: 60},
-  {text: "Saves what you teach it", at: 240},
-  {text: "Asks before it sends", at: 430},
+  {text: "Learns what you teach it", at: 240},
+  {text: "Plans your weekend", at: 430},
 ];
 
 export const S3Chat: React.FC = () => {
