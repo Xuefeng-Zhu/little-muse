@@ -746,6 +746,19 @@ class AgentMail:
             return data.get("messages", data.get("items", data.get("data", [])))
         return data if isinstance(data, list) else []
 
+    def get_message(self, inbox_id: str, message_id: str) -> dict:
+        """Full message (list results carry only a preview)."""
+        import httpx
+        from urllib.parse import quote
+
+        resp = httpx.get(
+            self._url(f"/v0/inboxes/{inbox_id}/messages/{quote(message_id, safe='')}"),
+            headers=self._headers(), timeout=20.0,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        return data if isinstance(data, dict) else {}
+
     def send_message(self, inbox_id: str, to: str, subject: str, text: str) -> dict:
         import httpx
 

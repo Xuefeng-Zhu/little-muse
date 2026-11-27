@@ -353,7 +353,14 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
             from_addr = m.get("from") or m.get("from_addr") or m.get("sender") or ""
             from_addr = from_addr if isinstance(from_addr, str) else str(from_addr)
             subj = str(m.get("subject") or "(no subject)")
-            body = m.get("body") or m.get("text") or m.get("snippet") or ""
+            body = m.get("body") or m.get("text") or m.get("extracted_text") or ""
+            if not body and mid and hasattr(adapter, "get_message"):
+                try:
+                    full = adapter.get_message(str(inbox_id), mid)
+                    body = full.get("extracted_text") or full.get("text") or full.get("preview") or ""
+                except Exception:
+                    body = ""
+            body = body or m.get("preview") or m.get("snippet") or ""
             body = body if isinstance(body, str) else str(body)
             ts = m.get("ts") or m.get("timestamp") or m.get("date")
             ts_f = None
