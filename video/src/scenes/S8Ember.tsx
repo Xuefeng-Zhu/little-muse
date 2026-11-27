@@ -6,7 +6,7 @@ const STATS = [
   {big: "Muse Ember", sub: "Every call on Muse Ember", at: 4, mono: false},
   {big: "$0.0003", sub: "a chat turn", at: 120, mono: false},
   {big: "98%", sub: "prompt cache hits", at: 236, mono: false},
-  {big: "under $2", sub: "whole app, built for less", at: 352, mono: false},
+  {big: "~$3", sub: "of Ember to build and test it all", at: 352, mono: false},
 ];
 
 export const S8Ember: React.FC = () => {

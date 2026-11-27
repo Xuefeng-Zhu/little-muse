@@ -45,7 +45,7 @@ export const S6Montage: React.FC = () => {
         }}
       >
         <div style={{transform: `scale(${zoom})`}}>
-          <IPhoneFrame src={page.src} width={420} clip={idx === 2 ? {src: "rec/avatar.mp4", from: 296, startFrom: 60, rate: 1.7} : undefined} />
+          <IPhoneFrame src={page.src} width={420} clip={idx === 2 ? {src: "rec/avatar.mp4", from: 296, startFrom: 60, rate: 1.7} : {src: "rec/scroll.mp4", rate: 1.5}} />
         </div>
       </div>
     </AbsoluteFill>
