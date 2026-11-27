@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS inbox_emails (
     subject TEXT NOT NULL,
     body TEXT NOT NULL DEFAULT '',
     ts REAL NOT NULL,
-    read INTEGER NOT NULL DEFAULT 0
+    read INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'demo',
+    agentmail_id TEXT
 );
 CREATE TABLE IF NOT EXISTS approvals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -53,7 +55,7 @@ KINDS = (
     "page_share",
     # Outward connector actions (all approval-gated; adapters via Fly gateway).
     "pinecone_create_index", "box_upload_artifact", "browser_fetch",
-    "voice_call_token",
+    "voice_call_token", "browse",
 )
 
 # Fictional demo mailbox for the Lin family (seed data only; not real mail).
@@ -123,10 +125,24 @@ class ApprovalStore:
                 con.close()
             self._ensured = True
             self.ensure_seed()
+            self.ensure_columns()
 
     def _connect(self):
         self.ensure()
         return sqlite3.connect(str(self.db_path))
+
+    def ensure_columns(self) -> None:
+        """Idempotent migration: source/agentmail_id for AgentMail polling."""
+        con = self._connect()
+        try:
+            cols = {r[1] for r in con.execute("PRAGMA table_info(inbox_emails)").fetchall()}
+            if "source" not in cols:
+                con.execute("ALTER TABLE inbox_emails ADD COLUMN source TEXT NOT NULL DEFAULT 'demo'")
+            if "agentmail_id" not in cols:
+                con.execute("ALTER TABLE inbox_emails ADD COLUMN agentmail_id TEXT")
+            con.commit()
+        finally:
+            con.close()
 
     def ensure_seed(self) -> None:
         """Seed the fictional Lin-family demo mailbox once. Idempotent."""
@@ -149,20 +165,58 @@ class ApprovalStore:
     # -- inbox ---------------------------------------------------------------
     @staticmethod
     def _email(r) -> dict:
+        # r: id, from_addr, subject, body, ts, read, source, agentmail_id
         return {"id": r[0], "from_addr": r[1], "subject": r[2],
-                "body": r[3], "ts": r[4], "read": bool(r[5])}
+                "body": r[3], "ts": r[4], "read": bool(r[5]),
+                "source": r[6] if len(r) > 6 else "demo",
+                "agentmail_id": r[7] if len(r) > 7 else None}
 
     def list_emails(self) -> list:
         with self._lock:
             con = self._connect()
             try:
                 rows = con.execute(
-                    "SELECT id, from_addr, subject, body, ts, read FROM inbox_emails "
-                    "ORDER BY ts DESC"
+                    "SELECT id, from_addr, subject, body, ts, read, source, agentmail_id "
+                    "FROM inbox_emails ORDER BY ts DESC"
                 ).fetchall()
             finally:
                 con.close()
         return [self._email(r) for r in rows]
+
+    def has_agentmail_id(self, agentmail_id: str) -> bool:
+        if not agentmail_id:
+            return False
+        with self._lock:
+            con = self._connect()
+            try:
+                row = con.execute(
+                    "SELECT 1 FROM inbox_emails WHERE agentmail_id=? LIMIT 1",
+                    (agentmail_id,),
+                ).fetchone()
+            finally:
+                con.close()
+        return row is not None
+
+    def add_agentmail_message(self, *, agentmail_id: str, from_addr: str,
+                               subject: str, body: str = "", ts: float | None = None) -> dict | None:
+        """Store one AgentMail message once (source=agentmail). None if seen."""
+        if agentmail_id and self.has_agentmail_id(agentmail_id):
+            return None
+        with self._lock:
+            con = self._connect()
+            try:
+                cur = con.execute(
+                    "INSERT INTO inbox_emails (from_addr, subject, body, ts, read, source, agentmail_id) "
+                    "VALUES (?, ?, ?, ?, 0, 'agentmail', ?)",
+                    (from_addr, subject, body, ts if ts is not None else time.time(),
+                     agentmail_id or None),
+                )
+                con.commit()
+                row_id = cur.lastrowid
+            finally:
+                con.close()
+            return {"id": row_id, "from_addr": from_addr, "subject": subject,
+                    "body": body, "source": "agentmail", "agentmail_id": agentmail_id}
 
     def list_outbox(self) -> list:
         with self._lock:
@@ -296,6 +350,35 @@ class ApprovalStore:
         kind = approval["kind"]
         payload = approval["payload"] or {}
         if kind == "email_draft":
+            # AgentMail path first: prefer threaded reply when the payload
+            # carries a message reference; otherwise send a new message.
+            adapter = (connectors or {}).get("agentmail")
+            inbox_id = str(payload.get("inbox_id") or "")
+            if adapter is not None and inbox_id:
+                text = str(payload.get("body", ""))
+                message_id = str(payload.get("message_id") or "")
+                if message_id and hasattr(adapter, "reply_message"):
+                    try:
+                        adapter.reply_message(inbox_id, message_id, text)
+                        row = self._record_outbox(
+                            str(payload.get("to", "")),
+                            str(payload.get("subject", "")), text, "agentmail",
+                        )
+                        return (f"Reply sent via AgentMail (outbox #{row['id']}) "
+                                f"to {payload.get('to', '')}")
+                    except Exception:
+                        pass  # fall through to plain send
+                if hasattr(adapter, "send_message"):
+                    adapter.send_message(
+                        inbox_id, str(payload.get("to", "")),
+                        str(payload.get("subject", "")), text,
+                    )
+                    row = self._record_outbox(
+                        str(payload.get("to", "")), str(payload.get("subject", "")),
+                        text, "agentmail",
+                    )
+                    return (f"Email sent via AgentMail (outbox #{row['id']}) "
+                            f"to {payload.get('to', '')}")
             receipt = mailer.send(
                 str(payload.get("to", "")), str(payload.get("subject", "")),
                 str(payload.get("body", "")),
@@ -372,4 +455,16 @@ class ApprovalStore:
                 raise ValueError("Vocal Bridge is not connected")
             token = adapter.request_call_token()
             return f"Call token requested (status {token.get('status', 'ok')})."
+        if kind == "browse":
+            manager = (connectors or {}).get("browse")
+            if manager is None:
+                raise ValueError("The browser is not available")
+            goal = str(payload.get("goal") or "").strip()
+            if not goal:
+                raise ValueError("a browse goal is required")
+            job = manager.start(goal, payload.get("start_url"))
+            snap = manager.wait(job)
+            if snap.get("status") == "error":
+                raise ValueError(snap.get("error") or "browse failed")
+            return f"Browsed for: {goal[:60]} (source {snap.get('current_url') or ''})."
         raise ValueError(f"unknown approval kind {kind!r}")

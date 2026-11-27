@@ -591,10 +591,22 @@ def vocal_bridge_from_env(env=None, gateway_map=None) -> SpeechToText | None:
     return VocalBridge(api_key=key)
 
 
-# --- AgentMail: list inboxes only (sending goes through mailer + approval) ---
+# --- AgentMail: inboxes + messages (sending stays approval-gated) -------------
+
+class AgentMailLimitExceeded(Exception):
+    """Raised on 403 limit_exceeded when creating an inbox."""
+
 
 class AgentMail:
-    """AgentMail adapter: list inboxes. Sending stays approval-gated."""
+    """AgentMail adapter via the gateway (no auth header) or API key.
+
+    Endpoints (under the gateway base, e.g. .../v1/gateway/agentmail/<id>):
+      GET  {base}/v0/inboxes
+      POST {base}/v0/inboxes {username, display_name, client_id}
+      GET  {base}/v0/inboxes/{inbox_id}/messages?limit=20
+      POST {base}/v0/inboxes/{inbox_id}/messages/send {to, subject, text}
+      POST {base}/v0/inboxes/{inbox_id}/messages/{message_id}/reply {text}
+    """
 
     def __init__(self, api_key: str = "", base_url: str | None = None):
         self.via_gateway = bool(base_url)
@@ -605,28 +617,141 @@ class AgentMail:
             if not api_key:
                 raise RuntimeError("AGENTMAIL_API_KEY is required for the AgentMail adapter")
             self.api_key = api_key
+            # Direct API uses the /v1 root; gateway appends /v0/... itself.
             self.base_url = "https://api.agentmail.to/v1"
 
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
 
+    def _url(self, path: str) -> str:
+        # Gateway base already ends at the connection root; direct base is /v1.
+        # Provider paths are /v0/... in both cases.
+        return f"{self.base_url.rstrip('/')}{path}"
+
     def list_inboxes(self) -> list:
         import httpx
 
-        resp = httpx.get(f"{self.base_url}/inboxes", headers=self._headers(),
+        resp = httpx.get(self._url("/v0/inboxes"), headers=self._headers(),
                          timeout=20.0)
         resp.raise_for_status()
         data = resp.json()
         if isinstance(data, dict):
-            return data.get("inboxes", data.get("items", []))
+            return data.get("inboxes", data.get("items", data.get("data", [])))
         return data if isinstance(data, list) else []
+
+    def create_inbox(self, username: str, display_name: str, client_id: str) -> dict:
+        import httpx
+
+        resp = httpx.post(
+            self._url("/v0/inboxes"), headers=self._headers(),
+            json={"username": username, "display_name": display_name,
+                  "client_id": client_id},
+            timeout=20.0,
+        )
+        if resp.status_code == 403:
+            try:
+                payload = resp.json()
+            except Exception:
+                payload = {}
+            code = str((payload or {}).get("code") or "")
+            msg = str((payload or {}).get("message") or "")
+            if "limit" in (code + " " + msg).lower() or "limit_exceeded" in (code + msg):
+                raise AgentMailLimitExceeded("Inbox limit reached on your AgentMail plan")
+            resp.raise_for_status()
+        resp.raise_for_status()
+        data = resp.json()
+        if isinstance(data, dict):
+            return data.get("inbox", data)
+        return {"email": str(data)}
+
+    def list_messages(self, inbox_id: str, limit: int = 20) -> list:
+        import httpx
+
+        resp = httpx.get(
+            self._url(f"/v0/inboxes/{inbox_id}/messages"),
+            headers=self._headers(), params={"limit": int(limit)}, timeout=20.0,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        if isinstance(data, dict):
+            return data.get("messages", data.get("items", data.get("data", [])))
+        return data if isinstance(data, list) else []
+
+    def send_message(self, inbox_id: str, to: str, subject: str, text: str) -> dict:
+        import httpx
+
+        resp = httpx.post(
+            self._url(f"/v0/inboxes/{inbox_id}/messages/send"),
+            headers=self._headers(),
+            json={"to": to, "subject": subject, "text": text}, timeout=20.0,
+        )
+        resp.raise_for_status()
+        try:
+            return resp.json()
+        except Exception:
+            return {"status": resp.status_code}
+
+    def reply_message(self, inbox_id: str, message_id: str, text: str) -> dict:
+        import httpx
+
+        resp = httpx.post(
+            self._url(f"/v0/inboxes/{inbox_id}/messages/{message_id}/reply"),
+            headers=self._headers(), json={"text": text}, timeout=20.0,
+        )
+        resp.raise_for_status()
+        try:
+            return resp.json()
+        except Exception:
+            return {"status": resp.status_code}
 
 
 class FakeAgentMail:
+    """In-memory fake for tests: list/create/list/send/reply + limit."""
+
     via_gateway = False
 
+    def __init__(self, inboxes: list | None = None, limit_exceeded: bool = False):
+        self._inboxes = list(inboxes or [
+            {"inbox_id": "inbox-fake-1", "email": "little-muse-a1b2@agentmail.to",
+             "display_name": "Little Muse"},
+            {"inbox_id": "inbox-hearth-1", "email": "hearth-x1@agentmail.to",
+             "display_name": "Hearth family"},
+        ])
+        self._messages: dict[str, list] = {}
+        self.sent: list = []
+        self.replied: list = []
+        self.limit_exceeded = limit_exceeded
+
     def list_inboxes(self) -> list:
-        return [{"id": "fake-inbox", "email": "fake@agentmail.example"}]
+        return list(self._inboxes)
+
+    def create_inbox(self, username: str, display_name: str, client_id: str) -> dict:
+        if self.limit_exceeded or len(self._inboxes) >= 3 and not any(
+            i.get("client_id") == client_id for i in self._inboxes
+        ):
+            raise AgentMailLimitExceeded("Inbox limit reached on your AgentMail plan")
+        inbox = {"inbox_id": f"inbox-{username}", "email": f"{username}@agentmail.to",
+                 "display_name": display_name, "client_id": client_id}
+        # Idempotent on client_id
+        for i in self._inboxes:
+            if i.get("client_id") == client_id:
+                return i
+        self._inboxes.append(inbox)
+        return inbox
+
+    def list_messages(self, inbox_id: str, limit: int = 20) -> list:
+        return list(self._messages.get(inbox_id, []))[: int(limit)]
+
+    def add_message(self, inbox_id: str, msg: dict) -> None:
+        self._messages.setdefault(inbox_id, []).append(msg)
+
+    def send_message(self, inbox_id: str, to: str, subject: str, text: str) -> dict:
+        self.sent.append({"inbox_id": inbox_id, "to": to, "subject": subject, "text": text})
+        return {"id": f"msg-{len(self.sent)}", "status": "sent"}
+
+    def reply_message(self, inbox_id: str, message_id: str, text: str) -> dict:
+        self.replied.append({"inbox_id": inbox_id, "message_id": message_id, "text": text})
+        return {"id": f"reply-{len(self.replied)}", "status": "sent"}
 
 
 def agentmail_from_env(env=None, gateway_map=None) -> AgentMail | None:

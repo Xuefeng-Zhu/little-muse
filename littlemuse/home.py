@@ -26,7 +26,7 @@ def _today_bounds(now: float | None = None):
 def build_home(*, client, scheduler=None, approvals=None,
                feed_store=None, goals=None, briefings=None,
                memory_store=None, day: str | None = None,
-               now: float | None = None) -> dict:
+               now: float | None = None, agentmail=None) -> dict:
     day = day or today_iso(now)
     start, end = _today_bounds(now)
 
@@ -84,6 +84,7 @@ def build_home(*, client, scheduler=None, approvals=None,
         "due_now": due_now,
         "approvals": {"pending_count": len(pending_approvals),
                       "pending": pending_approvals},
+        "agentmail": agentmail or {},
         "feed": feed_items,
         "goals": goals_out,
         "budget": {

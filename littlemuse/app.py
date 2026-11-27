@@ -20,6 +20,8 @@ from pydantic import BaseModel
 from .agent import handle_chat, run_turn_stream
 from .avatar import AVATAR_FRAMES, CHARACTERS, AvatarStore
 from .approvals import ApprovalStore
+from .browse import BrowseManager
+from .user_settings import UserSettingsStore
 from .artifacts import ArtifactStore, generate_outline
 from .briefing import BriefingStore
 from .chats import ChatStore, maybe_summarize
@@ -170,6 +172,17 @@ class GoalRequest(BaseModel):
     progress: int = 0
 
 
+class BrowseStartRequest(BaseModel):
+    goal: str = ""
+    start_url: str | None = None
+
+
+class UserSettingsRequest(BaseModel):
+    browse_enabled: bool | None = None
+    approval_policy: dict | None = None
+    agentmail_inbox_id: str | None = None
+
+
 class MilestoneRequest(BaseModel):
     title: str = ""
 
@@ -218,6 +231,8 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     briefings.ensure()
     avatar_store = AvatarStore(settings.db_path, settings.data_dir)
     avatar_store.ensure()
+    user_settings = UserSettingsStore(settings.data_dir)
+    browse = BrowseManager(gateway_map_fn=lambda: gateway.peek(), client=client)
     main_chat = chats.ensure_main()
 
     # In-flight work registry for the header status line: an active chat
@@ -253,6 +268,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                 approvals=approvals, bucket="automation",
                 skills=skills, file_library=file_library, artifacts=artifacts,
                 goals=goals, avatar_store=avatar_store,
+                browse=browse, user_settings=user_settings,
             )
         except BudgetRefused as exc:
             note = f"Automation '{item['title']}' refused: {exc.friendly}"
@@ -284,6 +300,65 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
         timeline.log("goal", note.replace("\n", " ")[:500], item["id"])
         return note
 
+    AGENTMAIL_POLL_TITLE = "AgentMail poll"
+
+    def poll_agentmail() -> int:
+        """Fetch new AgentMail messages into the inbox store.
+
+        Returns count of newly stored messages. Zero cost (no model call)."""
+        cfg = user_settings.get()
+        inbox_id = cfg.get("agentmail_inbox_id")
+        if not inbox_id:
+            return 0
+        adapter = agentmail_from_env()
+        if adapter is None:
+            return 0
+        try:
+            messages = adapter.list_messages(str(inbox_id), limit=20)
+        except Exception:
+            return 0
+        added = 0
+        for m in messages or []:
+            if not isinstance(m, dict):
+                continue
+            mid = str(m.get("id") or m.get("message_id") or m.get("messageId") or "")
+            from_addr = m.get("from") or m.get("from_addr") or m.get("sender") or ""
+            from_addr = from_addr if isinstance(from_addr, str) else str(from_addr)
+            subj = str(m.get("subject") or "(no subject)")
+            body = m.get("body") or m.get("text") or m.get("snippet") or ""
+            body = body if isinstance(body, str) else str(body)
+            ts = m.get("ts") or m.get("timestamp") or m.get("date")
+            ts_f = None
+            if isinstance(ts, (int, float)):
+                ts_f = float(ts)
+            elif isinstance(ts, str):
+                try:
+                    ts_f = float(ts)
+                except ValueError:
+                    ts_f = None
+            stored = approvals.add_agentmail_message(
+                agentmail_id=mid, from_addr=from_addr or "unknown@agentmail.to",
+                subject=subj, body=body, ts=ts_f,
+            )
+            if stored is not None:
+                added += 1
+        if added:
+            timeline.log("agentmail", f"Imported {added} new AgentMail message(s)", None)
+        return added
+
+    def ensure_agentmail_poll_schedule() -> None:
+        try:
+            existing = scheduler.list_items(status="active")
+            if any(i.get("title") == AGENTMAIL_POLL_TITLE for i in existing):
+                return
+            scheduler.create(
+                "automation", title=AGENTMAIL_POLL_TITLE,
+                body="Poll the AgentMail inbox.",
+                schedule_kind="cron", cron="*/2 * * * *",
+            )
+        except Exception:
+            pass
+
     def deliver(item: dict, late: bool) -> str:
         with inflight_span("background"):
             if item["kind"] == "automation":
@@ -291,6 +366,9 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     return run_consolidation_job(item)
                 if item.get("title") == GOAL_CHECKIN_TITLE:
                     return run_goal_checkin_job(item)
+                if item.get("title") == AGENTMAIL_POLL_TITLE:
+                    added = poll_agentmail()
+                    return f"AgentMail poll: {added} new message(s)."
                 return run_automation(item)
             note = f"{item['kind']} due: {item['title']}"
             if late:
@@ -303,6 +381,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     ensure_consolidation_schedule(
         scheduler, time_of_day=getattr(settings, "consolidation_time_of_day", "23:00")
     )
+    ensure_agentmail_poll_schedule()
 
     # Startup catch-up: record late deliveries for anything missed while off.
     scheduler.fire_due(deliver)
@@ -328,6 +407,8 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     app.state.avatar_store = avatar_store
     app.state.client = client
     app.state.store = store
+    app.state.user_settings = user_settings
+    app.state.browse = browse
 
     @app.on_event("startup")
     def _startup():
@@ -508,6 +589,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     message, client, store, scheduler=scheduler, approvals=approvals,
                     skills=skills, file_library=file_library, artifacts=artifacts,
                     image_data_uri=image_uri, goals=goals, avatar_store=avatar_store,
+                    browse=browse, user_settings=user_settings,
                 )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
@@ -594,6 +676,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     scheduler=scheduler, approvals=approvals,
                     skills=skills, file_library=file_library, artifacts=artifacts,
                     image_data_uri=image_uri, goals=goals, avatar_store=avatar_store,
+                    browse=browse, user_settings=user_settings,
                 )
         except BudgetRefused as exc:
             readonly = exc.reason == "readonly"
@@ -666,6 +749,7 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     scheduler=scheduler, approvals=approvals,
                     skills=skills, file_library=file_library, artifacts=artifacts,
                     image_data_uri=image_uri, goals=goals, avatar_store=avatar_store,
+                    browse=browse, user_settings=user_settings,
                 )
                 while True:
                     try:
@@ -796,6 +880,8 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
                     "box": box_files_from_env(),
                     "browserbase": browserbase_from_env(),
                     "vocal_bridge": vocal_bridge_from_env(),
+                    "agentmail": agentmail_from_env(),
+                    "browse": browse,
                 },
             )
         except Exception as exc:
@@ -1164,10 +1250,16 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
 
     @app.get("/api/home")
     def home():
+        cfg = user_settings.get()
+        agentmail = {
+            "configured": bool(cfg.get("agentmail_inbox_id")),
+            "email": cfg.get("agentmail_email"),
+            "inbox_id": cfg.get("agentmail_inbox_id"),
+        }
         return build_home(
             client=client, scheduler=scheduler, approvals=approvals,
             feed_store=feed_store, goals=goals, briefings=briefings,
-            memory_store=store,
+            memory_store=store, agentmail=agentmail,
         )
 
     @app.get("/api/feed")
@@ -1329,6 +1421,187 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     def budget_reset():
         ledger.clear()
         return {"ok": True}
+
+    # -- user settings (browse toggle, approvals policy, AgentMail inbox) ------
+    def _settings_payload():
+        cfg = user_settings.get()
+        discovered = bool(gateway.get_base_url("browserbase"))
+        return {
+            "browse_enabled": cfg.get("browse_enabled"),
+            "browse_effective": user_settings.browse_enabled(discovered),
+            "browse_discovered": discovered,
+            "approval_policy": cfg.get("approval_policy") or {"browse": "auto-allow"},
+            "agentmail_inbox_id": cfg.get("agentmail_inbox_id"),
+            "agentmail_email": cfg.get("agentmail_email"),
+            "agentmail_display_name": cfg.get("agentmail_display_name"),
+        }
+
+    @app.get("/api/user-settings")
+    def user_settings_get():
+        return _settings_payload()
+
+    @app.put("/api/user-settings")
+    def user_settings_put(body: UserSettingsRequest):
+        patch: dict = {}
+        if body.browse_enabled is not None:
+            patch["browse_enabled"] = bool(body.browse_enabled)
+        if body.approval_policy is not None:
+            patch["approval_policy"] = body.approval_policy
+        if patch:
+            user_settings.update(patch)
+        return _settings_payload()
+
+    # -- watchable browsing -----------------------------------------------------
+    @app.post("/api/browse/start")
+    def browse_start(body: BrowseStartRequest):
+        goal = (body.goal or "").strip()
+        if not goal:
+            return JSONResponse({"error": "a browse goal is required"}, status_code=400)
+        # Explicit off is respected; auto resolves to discovered-or-mock-fake.
+        if user_settings.get().get("browse_enabled") is False:
+            return JSONResponse({"error": "Web browsing is turned off."}, status_code=409)
+        job = browse.start(goal, body.start_url)
+        return {"job_id": job.id, "status": job.status}
+
+    @app.get("/api/browse/{job_id}")
+    def browse_get(job_id: str):
+        job = browse.get(job_id)
+        if job is None:
+            return JSONResponse({"error": "browse job not found"}, status_code=404)
+        return job.snapshot()
+
+    @app.get("/api/browse/{job_id}/stream")
+    def browse_stream(job_id: str):
+        job = browse.get(job_id)
+        if job is None:
+            return JSONResponse({"error": "browse job not found"}, status_code=404)
+
+        def _gen():
+            # Replay already-emitted events first (client may connect after
+            # a fast fake run), then stream live ones. The job queue only
+            # carries live events; replayed ones are not re-queued.
+            snap = job.snapshot()
+            for ev in snap.get("events") or []:
+                yield _sse(ev)
+            if job.status in ("done", "error"):
+                return
+            # Drain any live events that arrived since the snapshot by
+            # preferring snapshot diff in the queue reader: the queue may
+            # already hold events we just replayed, so track count.
+            replayed = len(snap.get("events") or [])
+            # Consume queue items; skip the first `replayed` queued copies
+            # only if the queue was populated before we snapshotted. In the
+            # common live path the queue is ahead of the snapshot, and any
+            # skipped duplicates are identical to what we already sent.
+            skipped = 0
+            # Peek: if queue head duplicates replayed prefix, skip it once.
+            # Simple and safe: never skip — worst case one duplicate frame,
+            # and the UI's newest-frame-wins rendering absorbs it.
+            for ev in job.stream():
+                yield _sse(ev)
+
+        return StreamingResponse(_gen(), media_type="text/event-stream")
+
+    # -- AgentMail inbox settings -------------------------------------------------
+    @app.get("/api/agentmail/settings")
+    def agentmail_settings():
+        cfg = user_settings.get()
+        inbound = []
+        adapter = agentmail_from_env()
+        # Never offer Hearth-owned inboxes.
+        try:
+            raw = adapter.list_inboxes() if adapter is not None else []
+        except Exception:
+            raw = []
+        for item in raw or []:
+            if not isinstance(item, dict):
+                continue
+            display = str(item.get("display_name") or "")
+            if display.startswith("Hearth"):
+                continue
+            inbound.append(item)
+        return {
+            "configured": bool(cfg.get("agentmail_inbox_id")),
+            "inbox_id": cfg.get("agentmail_inbox_id"),
+            "email": cfg.get("agentmail_email"),
+            "display_name": cfg.get("agentmail_display_name"),
+            "inboxes": inbound,
+        }
+
+    @app.post("/api/agentmail/inbox/create")
+    def agentmail_create():
+        from .connectors import AgentMailLimitExceeded
+        import secrets
+
+        adapter = agentmail_from_env()
+        if adapter is None:
+            return _off("AgentMail")
+        username = f"little-muse-{secrets.token_hex(2)}"
+        try:
+            inbox = adapter.create_inbox(username, "Little Muse", "little-muse-main")
+        except AgentMailLimitExceeded:
+            return JSONResponse(
+                {"error": "Inbox limit reached on your AgentMail plan",
+                 "code": "limit_exceeded"},
+                status_code=403,
+            )
+        except Exception as exc:
+            # Tolerate 403 shapes from the real API even when httpx raises.
+            msg = str(exc)
+            if "limit" in msg.lower() or "403" in msg:
+                return JSONResponse(
+                    {"error": "Inbox limit reached on your AgentMail plan",
+                     "code": "limit_exceeded"},
+                    status_code=403,
+                )
+            return JSONResponse({"error": msg}, status_code=500)
+        inbox_id = str(inbox.get("inbox_id") or inbox.get("id") or "")
+        email = str(inbox.get("email") or "")
+        user_settings.update({
+            "agentmail_inbox_id": inbox_id,
+            "agentmail_email": email,
+            "agentmail_display_name": str(inbox.get("display_name") or "Little Muse"),
+        })
+        ensure_agentmail_poll_schedule()
+        return {"inbox": inbox, "configured": True}
+
+    @app.post("/api/agentmail/inbox/use")
+    def agentmail_use(body: dict):
+        adapter = agentmail_from_env()
+        if adapter is None:
+            return _off("AgentMail")
+        inbox_id = str((body or {}).get("inbox_id") or "").strip()
+        if not inbox_id:
+            return JSONResponse({"error": "inbox_id is required"}, status_code=400)
+        found = None
+        try:
+            candidates = adapter.list_inboxes()
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        for item in candidates or []:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("inbox_id") or item.get("id") or "") == inbox_id:
+                if str(item.get("display_name") or "").startswith("Hearth"):
+                    return JSONResponse(
+                        {"error": "Cannot use a Hearth inbox."}, status_code=400,
+                    )
+                found = item
+                break
+        if found is None:
+            return JSONResponse({"error": "inbox not found"}, status_code=404)
+        user_settings.update({
+            "agentmail_inbox_id": inbox_id,
+            "agentmail_email": str(found.get("email") or ""),
+            "agentmail_display_name": str(found.get("display_name") or ""),
+        })
+        ensure_agentmail_poll_schedule()
+        return {"configured": True, "inbox": found}
+
+    @app.post("/api/agentmail/poll")
+    def agentmail_poll():
+        added = poll_agentmail()
+        return {"added": added}
 
     return app
 

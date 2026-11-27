@@ -797,7 +797,7 @@ class MockEmber:
             ]
         elif "input_image" in flat:
             text = self._describe_image(user)
-        elif "function_call_output" in flat:
+        elif self._has_this_turn_tool_output(messages):
             text = self._after_tools(flat)
         elif tools and "remember" in user:
             raw = _last_user_text(messages)
@@ -878,6 +878,20 @@ class MockEmber:
                 {"call_id": f"call_mock_{self.calls}", "name": "file_search",
                  "arguments": {"query": query}}
             ]
+        elif tools and ("browse" in user or "http" in user):
+            import re as _re
+            raw = _last_user_text(messages)
+            m = _re.search(r"https?://\S+", raw)
+            start_url = m.group(0).strip(".,)") if m else None
+            goal = raw.strip()
+            # Trim to the goal sentence containing browse intent.
+            if start_url:
+                goal = f"Check current stock and price details ({raw[:120]})"
+            tool_calls = [
+                {"call_id": f"call_mock_{self.calls}", "name": "browse_web",
+                 "arguments": {"goal": goal or "Check live page details",
+                               "start_url": start_url}}
+            ]
         elif tools and self._wants_memory(user):
             tool_calls = [
                 {"call_id": f"call_mock_{self.calls}", "name": "memory_search",
@@ -924,6 +938,8 @@ class MockEmber:
 
     @staticmethod
     def _route(user: str) -> dict:
+        if "browse" in user or "http" in user:
+            return {"intent": "browse", "needs_tools": True, "effort": "low"}
         if "remember" in user:
             return {"intent": "remember", "needs_tools": True, "effort": "minimal"}
         if "avatar" in user and ("change" in user or "update" in user or "set" in user):
@@ -1052,10 +1068,23 @@ class MockEmber:
                 best, best_score = fact, score
         return best
 
+    @staticmethod
+    def _has_this_turn_tool_output(messages) -> bool:
+        """True when THIS turn already produced a tool output.
+
+        Chat history is role/content only; function_call_output items are
+        structural to the current turn. A substring check would also match
+        history text that merely quotes the marker.
+        """
+        return isinstance(messages, list) and any(
+            isinstance(m, dict) and m.get("type") == "function_call_output"
+            for m in messages
+        )
+
     @classmethod
     def _after_tools(cls, flat: str) -> str:
         idx = flat.rfind("function_call_output")
-        tail = flat[idx: idx + 1200] if idx >= 0 else flat[-1200:]
+        tail = flat[idx: idx + 4000] if idx >= 0 else flat[-1200:]
         low = tail.lower()
         user = cls._last_user_question(flat).lower()
         allerg = "allerg" in user or "peanut" in user
@@ -1082,6 +1111,31 @@ class MockEmber:
 
             m = re.search(r"Avatar updated:.*", tail)
             return (m.group(0).strip()[:280] if m else "Avatar updated.")
+        if "browse result" in low:
+            import re
+
+            m = re.search(r"Source:\s*(\S+)", tail)
+            src = (m.group(1).strip().rstrip(").") if m else "")
+            b = tail.find("Browse result")
+            text = tail[b:] if b >= 0 else tail
+            text = re.sub(r"^Browse result\s*\(source:[^)]*\):\s*", "", text).strip()
+            text = re.sub(r"\s*Source:\s*\S+\s*$", "", text).strip()
+            # Drop scaffolding lines even if the marker sits inside history.
+            text = " ".join(
+                line for line in text.splitlines()
+                if "function_call" not in line
+            ).strip()
+            lead = "I checked it in a real browser while you watched."
+            if src:
+                return f"{lead} {text[:220]}\nSource: {src}"[:400]
+            return f"{lead} {text[:220]}"
+        if "proposed browsing" in low:
+            return "I queued a browse for approval — approve it in the Inbox and I'll check the page."
+        if "browse failed" in low or "browsing is turned off" in low:
+            import re
+
+            m = re.search(r"(Browse failed.*|Web browsing is turned off.*)", tail)
+            return (m.group(1).strip()[:300] if m else tail[:300])
         if "skill" in low and ("loaded" in low or "playbook" in low):
             return "Loaded and ready — tell me what you'd like to do with it."
         if "saved fact" in low:

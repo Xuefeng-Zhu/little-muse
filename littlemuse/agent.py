@@ -20,12 +20,15 @@ AGENT_SYSTEM = (
     + "\nYou may call reminder_create, task_create, automation_create, "
     "reminder_list, reminder_cancel, email_draft, memory_search, memory_write, "
     "remember_fact, skill_list, skill_load, delegate, artifact_create, "
-    "goal_update, avatar_update, or file_search. Call a tool before answering questions about the "
+    "goal_update, avatar_update, file_search, or browse_web. Call a tool before answering questions about the "
     "household. Use delegate for independent parallel sub-tasks (at most 3). "
     "Use file_search for uploaded files and keep citations. Confirm saves in "
     "one short sentence. Email drafts are never sent directly; they become "
     "approval cards. Artifacts are generated from outlines; HTML Pages are "
-    "private until shared via approval."
+    "private until shared via approval. For live web pages (store stock, prices, "
+    "opening hours, event details) call browse_web with a goal and an optional "
+    "start URL; it browses read-only in a real browser and returns page text "
+    "with its source URL — cite that URL in your answer."
 )
 
 # No-tools ("lite") prompt: used when the router says the turn needs no tools.
@@ -367,13 +370,28 @@ TOOLS = [
         },
         "strict": True,
     },
+    {
+        "type": "function",
+        "name": "browse_web",
+        "description": "Check a live web page in a real browser (read-only): store stock, prices, opening hours, event details. Browses read-only (never submits forms, logs in, or purchases); returns page text plus its source URL.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "goal": {"type": "string"},
+                "start_url": {"type": ["string", "null"]},
+            },
+            "required": ["goal", "start_url"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
 ]
 
 
 def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None,
                  client=None, skills=None, file_library=None, artifacts=None,
                  on_progress=None, bucket: str | None = None, goals=None,
-                 avatar_store=None) -> str:
+                 avatar_store=None, browse=None, user_settings=None) -> str:
     """Run one tool. Never raises; returns output text."""
     args = args or {}
     try:
@@ -431,14 +449,26 @@ def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None
         if name == "email_draft":
             if approvals is None:
                 return "Error drafting email: approvals are not available."
+            payload = {
+                "to": str(args.get("to", "")),
+                "subject": str(args.get("subject", "")),
+                "body": str(args.get("body", "")),
+            }
+            # Attach the configured AgentMail inbox (and thread id when the
+            # model supplies one) so approval sends via AgentMail directly.
+            if user_settings is not None:
+                try:
+                    cfg = user_settings.get()
+                    if cfg.get("agentmail_inbox_id"):
+                        payload["inbox_id"] = str(cfg["agentmail_inbox_id"])
+                except Exception:
+                    pass
+            if args.get("message_id"):
+                payload["message_id"] = str(args["message_id"])
             approval = approvals.propose(
                 "email_draft",
                 title=str(args.get("subject", "Email draft")),
-                payload={
-                    "to": str(args.get("to", "")),
-                    "subject": str(args.get("subject", "")),
-                    "body": str(args.get("body", "")),
-                },
+                payload=payload,
             )
             return (
                 f"Drafted email. It is approval #{approval['id']} and needs your "
@@ -574,6 +604,54 @@ def execute_tool(store, name: str, args: dict, *, scheduler=None, approvals=None
             return "\n".join(
                 f"[{h['citation']}] {h['snippet']}" for h in hits
             )
+        if name == "browse_web":
+            from . import gateway as _gw
+
+            goal = str(args.get("goal") or "").strip()
+            start_url = (args.get("start_url") or "")
+            start_url = str(start_url).strip() if start_url else None
+            if not goal:
+                return "Provide a browse goal (what to check on the page)."
+            # Gate: Settings toggle + approvals policy "browse".
+            enabled = True
+            if user_settings is not None:
+                discovered = bool(_gw.get_base_url("browserbase"))
+                enabled = user_settings.browse_enabled(discovered)
+            if not enabled:
+                return ("Web browsing is turned off. Turn it on in Settings "
+                        "→ Connectors → Browserbase (“Let Little Muse browse the web”).")
+            policy = "auto-allow"
+            if user_settings is not None:
+                try:
+                    policy = str(user_settings.get().get("approval_policy", {})
+                                 .get("browse", "auto-allow"))
+                except Exception:
+                    policy = "auto-allow"
+            if policy != "auto-allow":
+                if approvals is None:
+                    return "Error browsing: approvals are not available."
+                ap = approvals.propose(
+                    "browse",
+                    f"Browse for: {goal[:60]}",
+                    {"goal": goal, "start_url": start_url},
+                )
+                return (f"Proposed browsing as approval #{ap['id']}. "
+                        "Approve it in the Inbox to browse (nothing ran yet).")
+            if browse is None:
+                return "Error browsing: the browser is not available."
+            job = browse.start(goal, start_url)
+            if on_progress:
+                try:
+                    on_progress({"status": "browse_started", "job_id": job.id,
+                                 "goal": goal, "url": start_url or ""})
+                except Exception:
+                    pass
+            snap = browse.wait(job)
+            if snap.get("status") == "error":
+                return f"Browse failed: {snap.get('error') or 'unknown error'}"
+            src = snap.get("current_url") or start_url or ""
+            text = (snap.get("summary") or "").strip()
+            return f"Browse result (source: {src}):\n{text}\nSource: {src}"
         return f"Unknown tool: {name}"
     except Exception as exc:  # tool errors are reported to the model, not fatal
         return f"Error running {name}: {exc}"
@@ -650,7 +728,8 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
              max_steps: int = MAX_TOOL_STEPS, history: list | None = None,
              scheduler=None, approvals=None, bucket: str | None = None,
              skills=None, file_library=None, artifacts=None,
-             image_data_uri: str | None = None, goals=None, avatar_store=None) -> dict:
+             image_data_uri: str | None = None, goals=None, avatar_store=None,
+             browse=None, user_settings=None) -> dict:
     """Run one chat turn with at most max_steps tool executions."""
     effort = _effort_for(message, decision)
     messages = _base_messages(store, message, history, skills=skills,
@@ -698,6 +777,7 @@ def run_turn(message: str, client, store, *, decision: dict | None = None,
                     scheduler=scheduler, approvals=approvals,
                     client=client, skills=skills, file_library=file_library,
                     artifacts=artifacts, bucket=bucket, goals=goals, avatar_store=avatar_store,
+                    browse=browse, user_settings=user_settings,
                 )
                 messages.append(
                     {"type": "function_call_output", "call_id": call["call_id"], "output": output}
@@ -713,7 +793,8 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
                     max_steps: int = MAX_TOOL_STEPS, history: list | None = None,
                     scheduler=None, approvals=None, bucket: str | None = None,
                     skills=None, file_library=None, artifacts=None,
-                    image_data_uri: str | None = None, goals=None, avatar_store=None):
+                    image_data_uri: str | None = None, goals=None, avatar_store=None,
+                    browse=None, user_settings=None):
     """Streaming twin of run_turn: yields text deltas, returns the result dict.
 
     Every model call streams through EmberClient.chat_stream (same caps);
@@ -803,6 +884,7 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
                     scheduler=scheduler, approvals=approvals,
                     client=client, skills=skills, file_library=file_library,
                     artifacts=artifacts, on_progress=_on_progress, bucket=bucket, avatar_store=avatar_store,
+                    browse=browse, user_settings=user_settings,
                 )
                 while pending_events:
                     yield pending_events.pop(0)
@@ -819,7 +901,8 @@ def run_turn_stream(message: str, client, store, *, decision: dict | None = None
 def handle_chat(message: str, client, store, *, decision: dict | None = None,
                 history: list | None = None, scheduler=None, approvals=None,
                 bucket: str | None = None, skills=None, file_library=None,
-                artifacts=None, image_data_uri: str | None = None, goals=None, avatar_store=None) -> dict:
+                artifacts=None, image_data_uri: str | None = None, goals=None,
+                avatar_store=None, browse=None, user_settings=None) -> dict:
     """Full chat path: route, then agent loop or no-tools call.
 
     Any turn that may depend on household facts (memory_query intent, or
@@ -844,6 +927,7 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
             scheduler=scheduler, approvals=approvals, bucket=bucket,
             skills=skills, file_library=file_library, artifacts=artifacts,
             image_data_uri=image_data_uri, goals=goals, avatar_store=avatar_store,
+            browse=browse, user_settings=user_settings,
         )
         result["intent"] = decision["intent"]
         return result
@@ -867,6 +951,7 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
             bucket=bucket, skills=skills, file_library=file_library,
             artifacts=artifacts, image_data_uri=image_data_uri,
             goals=goals, avatar_store=avatar_store,
+            browse=browse, user_settings=user_settings,
         )
         usage = dict(full.get("usage") or {})
         for key in ("input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens"):
