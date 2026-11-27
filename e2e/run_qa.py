@@ -1170,6 +1170,60 @@ def check_axe_and_load(browser, base):
             R.record_error(vpname, "a11y.axe.serious_critical + load_time", e, None)
 
 
+def check_browse_card(page, base, vp):
+    """Mock browse: card appears, frames update, done renders (fake only)."""
+    try:
+        # Enable browsing (offline default is off without gateway discovery).
+        resp = page.request.put(
+            f"{base}/api/user-settings",
+            data=json.dumps({"browse_enabled": True}),
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status == 200, f"user-settings put failed: {resp.status}"
+        # Frames-update proof via the browse API (same manager+stream code the
+        # card consumes): a started fake job must emit >=2 jpeg frames.
+        st, job_resp = api_post(page, base, "/api/browse/start",
+                                {"goal": f"QA frames proof {vp}", "start_url": "https://target.com"})
+        assert st == 200 and job_resp.get("job_id"), f"browse start failed: {st} {job_resp}"
+        proof_job = job_resp["job_id"]
+        frame_events = 0
+        for _ in range(30):
+            st, snap = api(page, base, f"/api/browse/{proof_job}")
+            evs = (snap or {}).get("events") or []
+            frame_events = sum(1 for e in evs if e.get("type") == "frame" and e.get("data"))
+            if snap.get("status") in ("done", "error"):
+                break
+            page.wait_for_timeout(500)
+        assert frame_events >= 2, f"expected >=2 streamed frames, got {frame_events}"
+        # Chat-driven card: appears, shows a step line, ends in done state.
+        goto_hash(page, base, "#/chat")
+        page.get_by_test_id("chat-input").fill(
+            f"browse https://target.com check stock and price (QA {vp})"
+        )
+        page.get_by_test_id("composer-send").click()
+        card = page.get_by_test_id("live-browser-card")
+        card.wait_for(state="visible", timeout=30000)
+        # Step line shows browse progress (running or just finished).
+        step = page.get_by_test_id("live-browser-step")
+        step.wait_for(state="visible", timeout=8000)
+        step_txt = step.inner_text() or ""
+        assert step_txt.strip(), "step line empty"
+        # Done renders thumbnail + viewed-at line (fake run completes fast).
+        done = page.get_by_test_id("live-browser-done")
+        done.wait_for(state="visible", timeout=30000)
+        assert "Viewed at" in (done.inner_text() or ""), "done line missing Viewed at"
+        # Final answer cites the source URL.
+        page.wait_for_timeout(600)
+        bot = page.locator(".msg.bot").last
+        txt = bot.inner_text() if bot.count() else ""
+        assert "target.com" in txt, f"answer missing source URL: {txt[:200]!r}"
+        R.record(vp, "browse.card.frames.done", True,
+                 "mock card appeared, jpeg frames streamed, done + source URL rendered",
+                 R.shot(page, f"browse-{vp}"))
+    except Exception as e:
+        R.record_error(vp, "browse.card.frames.done", e, page)
+
+
 def check_live_chat(page, base, vp, n: int):
     try:
         _, b0 = api(page, base, "/api/budget")
@@ -1199,7 +1253,7 @@ CHECKS = [
     check_chat_slash_and_attach, check_status_sheet, check_home, check_home_links,
     check_reminders, check_goals, check_ideas, check_feed, check_library, check_inbox,
     check_memory, check_skills, check_timeline, check_settings_avatar, check_settings_appearance,
-    check_settings_connectors_budget, check_responsive,
+    check_settings_connectors_budget, check_responsive, check_browse_card,
 ]
 
 
