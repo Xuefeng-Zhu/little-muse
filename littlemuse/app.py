@@ -487,6 +487,16 @@ def create_app(settings: Settings | None = None, client: EmberClient | None = No
     def avatar_512():
         return FileResponse(str(STATIC_DIR / "avatar-512.png"), media_type="image/png")
 
+    @app.get("/static/brand/{name}")
+    def brand_icon(name: str):
+        if name not in {f"icon-{n}.png" for n in (32, 96, 180, 192, 512)}:
+            raise HTTPException(status_code=404, detail="not found")
+        return FileResponse(str(STATIC_DIR / "brand" / name), media_type="image/png")
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return FileResponse(str(STATIC_DIR / "brand" / "icon-32.png"), media_type="image/png")
+
     @app.get("/static/avatars/{frame}")
     def avatar_frame(frame: str):
         allowed = {
