@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import json
 
+import re
+from pathlib import Path
+
 from .ember_client import EFFORTS, STABLE_PREFIX
 
 MAX_TOOL_STEPS = 6
@@ -24,6 +27,99 @@ AGENT_SYSTEM = (
     "approval cards. Artifacts are generated from outlines; HTML Pages are "
     "private until shared via approval."
 )
+
+# No-tools ("lite") prompt: used when the router says the turn needs no tools.
+# The full AGENT_SYSTEM must not be used here — it tells the model to call
+# tools it does not have, so the model announces an action it cannot take
+# ("Checking Mia's profile...") and the turn ends there.
+LITE_SYSTEM = (
+    STABLE_PREFIX
+    + "\nYou cannot call tools in this turn. You have no tool access and "
+    "cannot look anything up. Answer directly from the provided context, or "
+    "say what you do not know. Never say you are checking, looking up, or "
+    "confirming something — you have no way to do so. If the provided "
+    "context does not contain the answer, say so plainly."
+)
+
+# Household-fact signals: any of these upgrades a turn to the full tool path.
+_HOUSEHOLD_NAMES = (
+    "mia", "alex", "jordan", "lin",
+    "little lanterns", "corner market", "daycare",
+)
+_HOUSEHOLD_KEYWORDS = (
+    "allerg", "peanut", "lunch", "pickup", "pick up", "schedule",
+    "remind", "remember", "prefer", "dislike", "school", "bus",
+    "dinner", "bedtime", "doctor", "vaccin", "birthday", "routine",
+    "snack", "grocery", "appointment", "medication",
+)
+
+# Pending-action announcements (tool-less final answers that are not answers).
+_ANNOUNCE_PREFIXES = (
+    "checking", "looking", "let me", "i'll check", "i will check",
+    "i'm checking", "one moment", "hold on", "just a moment",
+    "give me a moment",
+)
+
+
+def is_household_query(message: str, store=None, decision: dict | None = None) -> bool:
+    """True when a turn may depend on household facts (memory).
+
+    Covers router intents (memory_query / remember), any mention of a known
+    person/place name (canonical demo names plus names derived from the
+    memory store paths), household keywords, and any query with a BM25 hit
+    in memory. Over-triggering to the full tool path is safe; under-
+    triggering strands the no-tools prompt with a question it cannot answer.
+    """
+    if (decision or {}).get("intent") in {"memory_query", "remember"}:
+        return True
+    low = (message or "").lower()
+    names = set(_HOUSEHOLD_NAMES)
+    try:
+        files = store.list_files() if store is not None else []
+    except Exception:
+        files = []
+    for rel in files:
+        parts = Path(rel).parts
+        if len(parts) >= 2 and parts[0] in ("people", "places"):
+            names.add(Path(rel).stem.lower().replace("-", " ").replace("_", " "))
+        elif len(parts) == 1 and Path(rel).stem == "USER":
+            names.add("lin")
+    names.discard("")
+    if any(
+        name and re.search(r"\b" + re.escape(name) + r"\b", low)
+        for name in names
+    ):
+        return True
+    if any(word in low for word in _HOUSEHOLD_KEYWORDS):
+        return True
+    try:
+        if store is not None and store.search(message or "", top_k=1):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def is_announcement(text: str) -> bool:
+    """True when a tool-less final answer only announces a pending action.
+
+    Heuristic: the answer starts with Checking / Looking / Let me /
+    I'll check / One moment (and kin), is short, and contains no answer
+    beyond that single announcement sentence.
+    """
+    t = (text or "").replace("’", "'").strip()
+    if not t:
+        return False
+    low = t.lower()
+    if not low.startswith(tuple(_ANNOUNCE_PREFIXES)):
+        return False
+    if len(t) > 240:
+        return False
+    if "?" in t:
+        return False  # asks the user something; not a silent announcement
+    if t.count(".") > 1 or t.count("!") > 1:
+        return False  # has a second sentence — it answered, not just announced
+    return True
 
 TOOLS = [
     {
@@ -506,8 +602,11 @@ def _effort_for(message: str, decision: dict | None) -> str:
 
 def _base_messages(store, message: str, history: list | None, *,
                    skills=None, decision: dict | None = None,
-                   image_data_uri: str | None = None) -> list:
-    messages = [{"role": "system", "content": AGENT_SYSTEM}]
+                   image_data_uri: str | None = None, no_tools: bool = False) -> list:
+    messages = [{
+        "role": "system",
+        "content": LITE_SYSTEM if no_tools else AGENT_SYSTEM,
+    }]
     context = _snippets(store, message)
     picked = (decision or {}).get("skill") if decision else None
     if picked and skills is not None:
@@ -721,11 +820,25 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
                 history: list | None = None, scheduler=None, approvals=None,
                 bucket: str | None = None, skills=None, file_library=None,
                 artifacts=None, image_data_uri: str | None = None, goals=None, avatar_store=None) -> dict:
-    """Full chat path: route, then agent loop or direct call."""
+    """Full chat path: route, then agent loop or no-tools call.
+
+    Any turn that may depend on household facts (memory_query intent, or
+    a known person/place name, or a BM25 hit in memory) is upgraded to the
+    full tool path even when the router said no tools — the no-tools prompt
+    cannot look anything up. The no-tools path uses LITE_SYSTEM (which
+    forbids announcing a lookup) and, as a safety net, retries once through
+    the full path if the tool-less answer is only a pending-action
+    announcement.
+    """
     from .router import route
 
     decision = decision or route(message, client, skills=skills)
-    if decision["needs_tools"] or decision["intent"] in {"remember", "memory_query"}:
+    needs_tools = bool(
+        decision["needs_tools"]
+        or decision["intent"] in {"remember", "memory_query"}
+        or is_household_query(message, store, decision)
+    )
+    if needs_tools:
         result = run_turn(
             message, client, store, decision=decision, history=history,
             scheduler=scheduler, approvals=approvals, bucket=bucket,
@@ -734,13 +847,44 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
         )
         result["intent"] = decision["intent"]
         return result
-    messages = _base_messages(store, message, history, skills=skills,
-                              decision=decision, image_data_uri=image_data_uri)
+    messages = _base_messages(
+        store, message, history, skills=skills, decision=decision,
+        image_data_uri=image_data_uri, no_tools=True,
+    )
     with client.turn_scope():
         res = client.chat(
             "chat", messages, effort=decision.get("effort", "low"),
             max_output_tokens=1024, bucket=bucket,
         )
+    if is_announcement(res.text):
+        # Safety net: the tool-less step only announced a lookup it could
+        # not perform. Retry once through the full tool path and report
+        # the combined cost/usage so the turn is never a dead end.
+        full = run_turn(
+            message, client, store,
+            decision={**decision, "needs_tools": True, "intent": decision["intent"]},
+            history=history, scheduler=scheduler, approvals=approvals,
+            bucket=bucket, skills=skills, file_library=file_library,
+            artifacts=artifacts, image_data_uri=image_data_uri,
+            goals=goals, avatar_store=avatar_store,
+        )
+        usage = dict(full.get("usage") or {})
+        for key in ("input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens"):
+            usage[key] = int(usage.get(key, 0)) + int((res.usage or {}).get(key, 0))
+        inp = usage.get("input_tokens", 0)
+        result = {
+            "content": full["content"],
+            "cost_usd": res.cost_usd + full["cost_usd"],
+            "usage": usage,
+            "cache_hit_pct": (100.0 * usage.get("cached_tokens", 0) / inp) if inp else 0.0,
+            "steps": full["steps"],
+            "tools_used": full["tools_used"],
+            "tools_detail": full["tools_detail"],
+            "mode": full["mode"],
+            "intent": decision["intent"],
+            "retried": True,
+        }
+        return result
     return {
         "content": res.text,
         "cost_usd": res.cost_usd,
@@ -751,4 +895,5 @@ def handle_chat(message: str, client, store, *, decision: dict | None = None,
         "tools_detail": [],
         "mode": res.mode,
         "intent": decision["intent"],
+        "retried": False,
     }
