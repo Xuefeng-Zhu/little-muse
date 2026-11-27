@@ -663,7 +663,11 @@ def check_goals(page, base, vp):
                 gid = g["id"]
         deleted = False
         if page.get_by_role("button", name=re.compile(r"^Delete", re.I)).count():
-            page.get_by_role("button", name=re.compile(r"^Delete", re.I)).first.click()
+            first_visible(page.get_by_role("button", name=re.compile(r"^Delete", re.I))).click(timeout=ACTION_TIMEOUT)
+            page.wait_for_timeout(400)
+            confirm = page.get_by_role("button", name="Confirm delete")
+            if confirm.count():
+                first_visible(confirm).click(timeout=ACTION_TIMEOUT)
             page.wait_for_timeout(1000)
             deleted = page.get_by_text(title).count() == 0
         elif gid is not None:
