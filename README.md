@@ -1,10 +1,10 @@
 # Little Muse
 
-**A tiny helper for big family days, built entirely on Muse Ember.**
+**A tiny helper for big family days, with every reasoning step on Muse Ember.**
 
 Little Muse is a family assistant with a face. Pick a character, and it chats, remembers what matters about your household, sets reminders, checks real store pages, reads the PDFs you send, makes documents, and handles mail forwarded to its own inbox. Its avatar reacts to what it is doing, so you always know whether it is thinking, working, or done.
 
-Every model call goes to **`muse-ember-1.0`** through one choke point that prices, caps, and logs it. The whole app, including all development and testing, was built for **under $6** of a $10 budget, and a chat turn costs about **$0.0003–0.0005**.
+Every reasoning, chat, planning and writing call goes to **`muse-ember-1.0`** through one choke point that prices, caps, and logs it. The whole app, including all development and testing, was built for **under $6** of a $10 budget, and a chat turn costs about **$0.0003–0.0005**.
 
 Built for the [Meta Muse Ember Hackathon](https://cerebralvalley.ai/e/muse-ember-hackathon) (Nov–Dec 2026). The demo uses a fictional family, the Lins: two adults and toddler Mia, who is allergic to peanuts.
 
