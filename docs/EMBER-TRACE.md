@@ -6,7 +6,7 @@ Proof of Muse Ember usage and total Meta Model API spend for the Muse Ember Hack
 
 | Source | Input tokens | Cached | Output tokens | Spend |
 |---|---|---|---|---|
-| dev.meta.ai usage console (authoritative) | 460.8M | 98.1% | 1.5M | **~$5.4 (under $6 of the $10 cap)** |
+| dev.meta.ai usage console (authoritative) | 464.6M (3.2K requests) | 98.1% | 1.5M | **~$5.4 (under $6 of the $10 cap)** |
 | Muse Code build sessions (`trace/muse-code-usage.csv`, 33 runs, 2,719 calls) | 425.5M | 420.0M | 1.32M | $2.90 at the base rate; the rest is the >200K long-context tier |
 | Little Muse app at runtime (`trace/app-ledger.json`, since the last demo reset) | 191K | 141K | 21.8K | $0.016 |
 
