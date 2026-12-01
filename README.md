@@ -36,6 +36,21 @@ All model calls pass through `littlemuse/ember_client.py`. Nothing else in the p
 - **Agent loop:** up to 6 tool steps per turn (memory, reminders, tasks, automations, goals, skills, email drafts, documents, file search, web browsing, parallel workers). A zero-cost router answers greetings and simple commands without a model call.
 - **Parallel workers:** `delegate` fans out up to 3 concurrent Ember calls at effort `low`.
 
+## Measured results
+
+All figures are measured, not estimated, except where marked. Sources: the dev.meta.ai usage console, `docs/trace/muse-code-usage.csv`, and the app's own ledger (`docs/trace/app-ledger.json`). Details in [docs/EMBER-TRACE.md](docs/EMBER-TRACE.md).
+
+| Metric | Result |
+|---|---|
+| Total Meta Model API usage (build + test) | 464.6M input tokens, 98.1% cached, 1.5M output, 3.2K requests |
+| Total spend | About $5.4 at list price (under $6 of the $10 cap); console Spend panel shows $0.00 billed |
+| Built by Muse Code | 33 runs, 2,719 model calls, 425.5M input tokens (98.7% cached) |
+| Cost per call in the app (median) | Router $0.00007 · chat step $0.00012 · browser plan step $0.00026 · document $0.00056 |
+| Latency in the app (median) | Router 1.7 s · chat step 1.7 s · browser plan step 2.3 s · document 3.5 s |
+| App cache hit rate | 74% of input tokens (102 live calls) |
+| Long-context tier (>200K) hit by the app | Never (inputs over 150K are refused) |
+| Tests | 267 pytest + 54 vitest/axe passing, mock provider only, zero spend |
+
 ## Connectors
 
 These are on when configured (through the Sprites gateway or an API key). Tests use in-memory fakes with no network.

@@ -10,8 +10,8 @@ Numbers come from three places: the CLI's own `run.usage` events, the app's per-
 |---|---|
 | Build runs | 31 Muse Code runs, about 120 commits |
 | Result | About 25 Python modules, a React UI with 9 screens, 6 illustrated characters, live deployment on a Fly.io Sprite |
-| Tests | 257 pytest, 54 frontend (vitest + axe), 72 end-to-end checks (Playwright, two viewports) |
-| Total Ember usage (dev + test) | About 460.8M input tokens (98.1% cached), 1.5M output |
+| Tests | 267 pytest, 54 frontend (vitest + axe), 72 end-to-end checks (Playwright, two viewports) |
+| Total Ember usage (dev + test) | About 464.6M input tokens (98.1% cached), 1.5M output (dev.meta.ai console) |
 | Total Ember spend | **About $5.4, under $6** of the $10 budget |
 | Cost per chat turn in the app | About $0.0003–0.0005 |
 | Failed calls | None seen across the build |
