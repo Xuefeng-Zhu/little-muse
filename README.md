@@ -1,30 +1,30 @@
 # Little Muse
 
-**A tiny helper for big family days, with every reasoning step on Muse Ember.**
+**A personal assistant with an expressive avatar, powered by Muse Ember.**
 
-Little Muse is a family assistant with a face. Pick a character, and it chats, remembers what matters about your household, sets reminders, checks real store pages, reads the PDFs you send, makes documents, and handles mail forwarded to its own inbox. Its avatar reacts to what it is doing, so you always know whether it is thinking, working, or done.
+Forward an email to Little Muse to turn a deadline into a reminder, ask it to find a date in a PDF, or have it make a packing list you can download. It remembers your preferences and can check prices and stock in a live browser. Pick a character to see when your assistant is thinking, working, or done.
 
-Every reasoning, chat, planning and writing call goes to **`muse-ember-1.0`** through one choke point that prices, caps, and logs it. The whole app, including all development and testing, was built for **under $6** of a $10 budget, and a chat turn costs about **$0.0003–0.0005**.
+Little Muse uses **`muse-ember-1.0`** for reasoning, chat, planning, and writing. It estimates each call’s cost before sending it and records token usage afterward. Development and testing used an estimated **$5.40** at published Meta API rates against a $10 budget. The Meta dashboard showed **$0.00 billed**. A typical chat turn uses about **$0.0003–0.0005** of Ember at list prices.
 
-Built for the [Meta Muse Ember Hackathon](https://cerebralvalley.ai/e/muse-ember-hackathon) (Nov–Dec 2026). The demo uses a fictional family, the Lins: two adults and toddler Mia, who is allergic to peanuts.
+Built for the [Meta Muse Ember Hackathon](https://cerebralvalley.ai/e/muse-ember-hackathon) (Nov–Dec 2026). The demo follows the fictional Lin family, two adults and their toddler Mia, who is allergic to peanuts. In one scene, a parent asks Little Muse to find the daycare reopening date in a PDF.
 
 ## What it does
 
-- **Chat that remembers.** Main chat plus side chats, streaming replies, rolling summaries, paged history, and household memory in Markdown with local search.
+- **Chat that remembers.** Main chat plus side chats, streaming replies, rolling summaries, paged history, and personal preferences and notes stored in locally searchable Markdown.
 - **Reminders and tasks.** One-off and recurring reminders, scheduled automations, and goals with milestones.
 - **Checks the real web.** Opens a real browser to read prices and stock (for example, a Target product page) and shows the session live in chat.
 - **Reads what you send.** PDF, Word, Excel, CSV, text, Markdown, images, and audio attachments.
 - **Talk to it.** Real-time voice calls with lip-synced avatar, plus dictation.
 - **Makes real documents.** DOCX, PDF, XLSX, PPTX, and HTML pages, such as a packing list or a meal plan.
-- **Its own email address.** Forward mail to its AgentMail inbox and it turns it into reminders or drafts. Nothing is sent without your approval.
-- **Approvals, timeline, undo.** Every action is logged. Anything outward-facing waits for an approval card, and approved writes can be undone.
+- **Its own email address.** Forward mail to its AgentMail inbox and it turns it into reminders or drafts. You approve outgoing email before Little Muse sends it.
+- **Approvals, timeline, undo.** Review actions in the timeline and undo recent changes to local data.
 - **Home, Discover, Goals, Library.** A daily glance, a digest with ideas, goal tracking, and every file and document in one place.
 - **Six characters.** Boone, Cactus, Dino, Kitty, Bot, and Cloud, each with illustrated frames for idle, thinking, working, and happy. Name it, recolor it, or use your own photo.
 - **Visible cost.** A cost receipt on every answer, a spend ledger, and hard caps that degrade gracefully instead of failing.
 
 ## How it uses Muse Ember
 
-All model calls pass through `littlemuse/ember_client.py`. Nothing else in the product talks to a model.
+All calls to Muse Ember pass through `littlemuse/ember_client.py`. Optional voice, dictation, and search integrations are listed under [Connectors](#connectors).
 
 - **Model:** `muse-ember-1.0` only, via the OpenAI-compatible Responses API.
 - **Effort is always explicit:** `minimal` for routing and summaries, `low` for chat, `medium` only for multi-step tool plans. Never `max`.
@@ -43,8 +43,9 @@ All figures are measured, not estimated, except where marked. Sources: the dev.m
 | Metric | Result |
 |---|---|
 | Total Meta Model API usage (build + test) | 464.6M input tokens, 98.1% cached, 1.5M output, 3.2K requests |
-| Total spend | About $5.4 at list price (under $6 of the $10 cap); console Spend panel shows $0.00 billed |
-| Built by Muse Code | 33 runs, 2,719 model calls, 425.5M input tokens (98.7% cached) |
+| Estimated Meta API cost (build + test) | $5.40 at list prices. The dashboard showed $0.00 billed. |
+| Runtime usage in the app ledger | 102 live model calls totaling about $0.0165 at list prices since the last demo reset |
+| Built by Muse Code | 2,719 model calls, 425.5M input tokens (98.7% cached) |
 | Cost per call in the app (median) | Router $0.00007 · chat step $0.00012 · browser plan step $0.00026 · document $0.00056 |
 | Latency in the app (median) | Router 1.7 s · chat step 1.7 s · browser plan step 2.3 s · document 3.5 s |
 | App cache hit rate | 74% of input tokens (102 live calls) |
@@ -103,7 +104,7 @@ python e2e/run_qa.py               # end-to-end checks, two viewports (see e2e/R
 python scripts/smoke_live.py       # optional: one tiny real call, under $0.0001
 ```
 
-`scripts/simulate.py --days 30 --provider mock` replays a month of family use through the real code paths and projects spend. See `docs/SIMULATION.md` and `docs/BUDGET.md`.
+`scripts/simulate.py --days 30 --provider mock` replays a month of activity for the fictional Lin family through the real code paths and projects spend. See `docs/SIMULATION.md` and `docs/BUDGET.md`.
 
 ## Deploy
 
@@ -127,7 +128,7 @@ python scripts/smoke_live.py       # optional: one tiny real call, under $0.0001
 
 ## How it was built
 
-All code was written by the Muse Code CLI on `muse-ember-1.0` over 31 runs, with a human reviewing tests and screenshots between runs. The full story, costs, and our feedback on Ember and Muse Code are in [`docs/EMBER-FEEDBACK.md`](docs/EMBER-FEEDBACK.md).
+All code was written by the Muse Code CLI on `muse-ember-1.0`, with a human reviewing tests and screenshots between runs. The Muse Code logs record 2,719 model calls. The full story, costs, and our feedback on Ember and Muse Code are in [`docs/EMBER-FEEDBACK.md`](docs/EMBER-FEEDBACK.md).
 
 ## Credits
 
