@@ -1,60 +1,82 @@
 #!/usr/bin/env bash
-# Deploy Little Muse to a Fly Sprite (M4 prep — do not run without intending to deploy).
+# Deploy Little Muse to a Fly.io Sprite.
 #
-#   LITTLEMUSE_SPRITE=little-muse ./scripts/deploy_sprite.sh
+#   scripts/deploy_sprite.sh
+#   LITTLEMUSE_SPRITE=my-muse LITTLEMUSE_SPRITE_ORG=my-org scripts/deploy_sprite.sh
 #
-# What it does:
-# 1. Creates the Sprite (name from LITTLEMUSE_SPRITE, default little-muse)
-#    with the `sprite` CLI if it does not exist yet.
-# 2. Uploads the app (littlemuse/, requirements.txt, README) and installs
-#    deps into a venv under /home/sprite/littlemuse.
-# 3. Starts the app as a service on port 8080 (`python -m littlemuse`,
-#    HOST=0.0.0.0 PORT=8080).
-# 4. Probes /api/health until it answers. The app is mock by default
-#    (no META_API_KEY); pass env through `sprite env` to run live.
+# Steps:
+#   1. Create the Sprite if it does not exist, and keep its URL auth on "sprite".
+#   2. Upload the committed tree (git archive HEAD) and unpack it into
+#      ~/littlemuse. Your data in ~/littlemuse/data is never touched.
+#   3. Create or update the Python venv and install requirements.txt.
+#   4. Write ~/littlemuse/run.sh and register it as the "littlemuse" service
+#      on port 8080 (or restart it if it already exists).
+#   5. Probe /api/health from inside the Sprite.
 #
-# Requires the `sprite` CLI on PATH and a Fly authenticated session
-# (`sprite auth login`). Never commit META_API_KEY; set it with
-# `sprite env set META_API_KEY=...` on the Sprite instead.
+# Needs: the `sprite` CLI, signed in (`sprite login`), and git.
+# Never put keys in the repo. Grant the Meta connector to the Sprite in the
+# Fly dashboard, or put META_API_KEY=... in ~/.littlemuse.env on the Sprite.
 set -euo pipefail
 
 SPRITE="${LITTLEMUSE_SPRITE:-little-muse}"
-PORT="${LITTLEMUSE_PORT:-8080}"
-REMOTE_DIR="/home/sprite/littlemuse"
+ORG="${LITTLEMUSE_SPRITE_ORG:-}"
+REMOTE=/home/sprite/littlemuse
 
-if ! command -v sprite >/dev/null 2>&1; then
-  echo "error: the 'sprite' CLI is not on PATH (install it, then run: sprite auth login)" >&2
-  exit 1
+org=()
+[[ -n "$ORG" ]] && org=(-o "$ORG")
+
+die() { echo "error: $*" >&2; exit 1; }
+command -v sprite >/dev/null || die "the 'sprite' CLI is not on PATH (see https://docs.fly.io/sprites/quickstart)"
+[[ "$SPRITE" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "Sprite names use lowercase letters, digits and hyphens"
+cd "$(git rev-parse --show-toplevel)"
+
+run() { sprite exec --http-post --no-stdin --no-port-forward "${org[@]}" -s "$SPRITE" -- bash -c "$1"; }
+
+echo "==> Sprite '$SPRITE'"
+if ! sprite list "${org[@]}" 2>/dev/null | grep -qw -- "$SPRITE"; then
+  sprite create "${org[@]}" "$SPRITE" --skip-console
 fi
+sprite config update "${org[@]}" -s "$SPRITE" --url-auth sprite >/dev/null
 
-# 1. Create (or reuse) the Sprite.
-if ! sprite list 2>/dev/null | grep -qw "$SPRITE"; then
-  sprite create "$SPRITE"
-fi
+echo "==> Uploading $(git rev-parse --short HEAD)"
+tarball="$(mktemp -t littlemuse.XXXXXX.tar)"
+trap 'rm -f "$tarball"' EXIT
+git archive --format=tar HEAD -o "$tarball"
+# --file uploads before the command runs. The trailing no-op can report a
+# websocket error even after a good upload, so verify the file instead.
+sprite exec --no-stdin "${org[@]}" -s "$SPRITE" --file "$tarball:/home/sprite/littlemuse-release.tar" -- true >/dev/null 2>&1 || true
+size="$(wc -c < "$tarball" | tr -d ' ')"
+run "[ \"\$(stat -c %s ~/littlemuse-release.tar 2>/dev/null)\" = $size ]" || die "upload failed; try again"
 
-# 2. Upload + install. `sprite exec` runs a command on the Sprite.
-sprite exec "$SPRITE" "mkdir -p $REMOTE_DIR"
-tar -cf - littlemuse requirements.txt README.md docs 2>/dev/null | \
-  sprite exec "$SPRITE" "tar -xf - -C $REMOTE_DIR" || {
-    echo "Tar upload failed. Sync the same files with: sprite sync $SPRITE ./ $REMOTE_DIR/" >&2
-    exit 1
-  }
-sprite exec "$SPRITE" "cd $REMOTE_DIR && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+echo "==> Installing"
+run "set -e
+mkdir -p $REMOTE
+tar -xf ~/littlemuse-release.tar -C $REMOTE && rm -f ~/littlemuse-release.tar
+cd $REMOTE
+[ -x .venv/bin/python ] || python3 -m venv .venv
+.venv/bin/pip install -q --disable-pip-version-check -r requirements.txt
+cat > run.sh <<'EOF'
+#!/bin/bash
+cd $REMOTE
+set -a; [ -f /home/sprite/.littlemuse.env ] && . /home/sprite/.littlemuse.env; set +a
+export HOST=0.0.0.0 PORT=8080
+export LITTLEMUSE_PROVIDER=\${LITTLEMUSE_PROVIDER:-auto}
+exec .venv/bin/python -m littlemuse
+EOF
+chmod +x run.sh
+if sprite-env services get littlemuse >/dev/null 2>&1; then
+  sprite-env services restart littlemuse >/dev/null
+else
+  sprite-env services create littlemuse --cmd $REMOTE/run.sh --dir $REMOTE --http-port 8080 --no-stream >/dev/null
+fi"
 
-# 3. Run as the service on PORT. Sprite services survive via the sprite
-#    daemon; this starts the app in the background and is safe to re-run.
-sprite exec "$SPRITE" "cd $REMOTE_DIR && (command -v setsid >/dev/null && setsid -f env HOST=0.0.0.0 PORT=$PORT LITTLEMUSE_PROVIDER=\${LITTLEMUSE_PROVIDER:-mock} .venv/bin/python -m littlemuse </dev/null >>/tmp/littlemuse.log 2>&1 || nohup env HOST=0.0.0.0 PORT=$PORT LITTLEMUSE_PROVIDER=\${LITTLEMUSE_PROVIDER:-mock} .venv/bin/python -m littlemuse </dev/null >>/tmp/littlemuse.log 2>&1)"
-
-# 4. Probe /api/health (mock by default: zero spend).
-for i in 1 2 3 4 5 6 7 8 9 10; do
-  if sprite exec "$SPRITE" "curl -sf http://127.0.0.1:$PORT/api/health >/dev/null"; then
-    echo "OK: http://127.0.0.1:$PORT/api/health on Sprite '$SPRITE'"
-    sprite exec "$SPRITE" "curl -s http://127.0.0.1:$PORT/api/health; echo"
+echo "==> Health check"
+for _ in $(seq 1 15); do
+  if out="$(run 'curl --noproxy "*" -fsS --max-time 5 http://127.0.0.1:8080/api/health' 2>/dev/null)"; then
+    echo "$out"
+    echo "OK: open the Sprite from the Fly dashboard, or run: sprite url ${ORG:+-o $ORG }-s $SPRITE"
     exit 0
   fi
   sleep 2
 done
-
-echo "error: /api/health did not answer on Sprite '$SPRITE' (see /tmp/littlemuse.log there)" >&2
-sprite exec "$SPRITE" "tail -n 50 /tmp/littlemuse.log" || true
-exit 1
+die "/api/health did not answer. Check the service: sprite exec -s $SPRITE -- sprite-env services get littlemuse"
