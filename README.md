@@ -106,9 +106,16 @@ python scripts/smoke_live.py       # optional: one tiny real call, under $0.0001
 
 `scripts/simulate.py --days 30 --provider mock` replays a month of activity for the fictional Lin family through the real code paths and projects spend. See `docs/SIMULATION.md` and `docs/BUDGET.md`.
 
-## Deploy
+## Deploy your own
 
-`scripts/deploy_sprite.sh` uploads the app to a Fly.io Sprite, installs dependencies, runs it on port 8080, and probes `/api/health`. Keys go through the gateway or `sprite env set`, never into the repo.
+1. Fork this repo and enable workflows in your fork's **Actions** tab.
+2. Create a Sprites access token in the Fly dashboard and save it as the `SPRITES_TOKEN` repository secret under **Settings → Secrets and variables → Actions**.
+3. Open **Actions → Deploy to my Sprite → Run workflow**. Keep `little-muse` or enter your own Sprite name.
+4. In the Fly dashboard, open **Sprites → Connectors**, add the **Meta** connector, and grant it to your Sprite. Add Browserbase, AgentMail, or other connectors the same way.
+
+From the CLI instead: `sprite login`, then `scripts/deploy_sprite.sh`. It deploys the committed tree as the `littlemuse` service on port 8080, keeps your data, and checks `/api/health`. Keys go through the gateway or `~/.littlemuse.env` on the Sprite, never into the repo.
+
+[Deployment guide](docs/DEPLOY.md) · [Run locally](#run-locally)
 
 ## Repo layout
 
@@ -124,7 +131,7 @@ python scripts/smoke_live.py       # optional: one tiny real call, under $0.0001
 - `frontend/` — React UI; `littlemuse/web/` — its committed build
 - `tests/`, `e2e/` — pytest suite and end-to-end QA
 - `video/` — the Remotion project for the 3-minute demo video
-- `docs/` — `PRD.md`, `BUDGET.md`, `SIMULATION.md`, and `EMBER-FEEDBACK.md` (build log and feedback for the Meta team)
+- `docs/` — `PRD.md`, `BUDGET.md`, `SIMULATION.md`, `DEPLOY.md`, and `EMBER-FEEDBACK.md` (build log and feedback for the Meta team)
 
 ## How it was built
 

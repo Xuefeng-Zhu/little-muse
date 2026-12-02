@@ -1,0 +1,59 @@
+name: Deploy to my Sprite
+
+on:
+  workflow_dispatch:
+    inputs:
+      sprite_name:
+        description: Sprite name
+        type: string
+        required: true
+        default: little-muse
+      org:
+        description: Fly organization slug (optional)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: littlemuse-deploy-${{ inputs.sprite_name }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LITTLEMUSE_SPRITE: ${{ inputs.sprite_name }}
+      LITTLEMUSE_SPRITE_ORG: ${{ inputs.org || vars.LITTLEMUSE_SPRITE_ORG }}
+    steps:
+      - name: Check the token
+        env:
+          SPRITES_TOKEN: ${{ secrets.SPRITES_TOKEN }}
+        run: |
+          if [ -z "$SPRITES_TOKEN" ]; then
+            echo "::error::Add a SPRITES_TOKEN repository secret (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install and sign in to the Sprites CLI
+        env:
+          SPRITES_TOKEN: ${{ secrets.SPRITES_TOKEN }}
+        run: |
+          curl -fsSL https://sprites.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/sprite" auth setup --token "$SPRITES_TOKEN" >/dev/null
+      - name: Deploy Little Muse
+        run: scripts/deploy_sprite.sh
+      - name: Summary
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## Little Muse is deployed
+
+          1. In the [Fly dashboard](https://fly.io/dashboard), open **Sprites → Connectors**, add the **Meta** connector, and grant it to your Sprite.
+          2. Optionally add Browserbase, AgentMail, Box, Pinecone, Exa, Vocal Bridge or Hugging Face the same way.
+          3. Open your Sprite's URL and say hello. Settings shows which provider is active.
+          EOF
