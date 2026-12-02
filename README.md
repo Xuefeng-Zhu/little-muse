@@ -1,8 +1,8 @@
 # Little Muse
 
-**A personal assistant with an expressive avatar, powered by Muse Ember.**
+**A tiny helper for big family days, with every reasoning step on Muse Ember.**
 
-Forward an email to Little Muse to turn a deadline into a reminder, ask it to find a date in a PDF, or have it make a packing list you can download. It remembers your preferences and can check prices and stock in a live browser. Pick a character to see when your assistant is thinking, working, or done.
+Little Muse is a family assistant with a face. Pick a character, and it chats, remembers what matters about your household, sets reminders, checks real store pages, reads the PDFs you send, makes documents, and handles mail forwarded to its own inbox. Its avatar reacts to what it is doing, so you always know whether it is thinking, working, or done.
 
 Little Muse uses **`muse-ember-1.0`** for reasoning, chat, planning, and writing. It estimates each call’s cost before sending it and records token usage afterward. Development and testing used an estimated **$5.40** at published Meta API rates against a $10 budget. The Meta dashboard showed **$0.00 billed**. A typical chat turn uses about **$0.0003–0.0005** of Ember at list prices.
 
@@ -10,7 +10,7 @@ Built for the [Meta Muse Ember Hackathon](https://cerebralvalley.ai/e/muse-ember
 
 ## What it does
 
-- **Chat that remembers.** Main chat plus side chats, streaming replies, rolling summaries, paged history, and personal preferences and notes stored in locally searchable Markdown.
+- **Chat that remembers.** Main chat plus side chats, streaming replies, rolling summaries, paged history, and household memory in Markdown with local search.
 - **Reminders and tasks.** One-off and recurring reminders, scheduled automations, and goals with milestones.
 - **Checks the real web.** Opens a real browser to read prices and stock (for example, a Target product page) and shows the session live in chat.
 - **Reads what you send.** PDF, Word, Excel, CSV, text, Markdown, images, and audio attachments.
